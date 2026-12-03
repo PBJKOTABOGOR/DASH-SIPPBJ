@@ -5,6 +5,8 @@ on:
     branches: [main, master]
     paths:
       - 'scripts/update_itkp74_snapshot.py'
+      - 'scripts/update_dashboard_snapshot.py'
+      - 'assets/dashboard-fast-boot.js'
       - '.github/workflows/refresh-itkp74.yml'
   schedule:
     - cron: '*/15 * * * *'
@@ -19,7 +21,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,11 +31,14 @@ jobs:
           python-version: '3.12'
       - name: Ambil lima sheet publik dan buat snapshot
         run: python scripts/update_itkp74_snapshot.py
+      - name: Siapkan snapshot dashboard ringkas
+        run: python scripts/update_dashboard_snapshot.py
       - name: Publikasikan snapshot bila berubah
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A assets/data/itkp74-boot.json
+          git add -A assets/data/dashboard-boot.json.gz
           if [ -d assets/data/itkp74-details ]; then
             git add -A assets/data/itkp74-details/
           fi
