@@ -21,6 +21,7 @@ DATA_ID = '1sjrl57Gv9K0Xv_KNcPJSZggGDsFa0tv7DyRSUcc_JAM'
 TOKO_ID = '1ccDgtXNATxSYMZuDgd3polvRiTFNiFnjIGMP7b9qmrU'
 # Sama dengan sumber menu Monitoring Realisasi (D_REALISASI_MAP).
 MONITORING_DATA_ID = TOKO_ID
+HISTORY_DATA_ID = '1kp6tPQs18YfzBqUvnvsdQyps2VTy42Hc_qwbUgaITQ0'
 SOURCES = [
     (DATA_ID, 'ITKP_REKAP_OPD', 'A1:AD250', 'Satuan Kerja'),
     (DATA_ID, 'ITKP_TARGET_OPD', 'A1:N250', 'Satuan Kerja'),
@@ -139,7 +140,27 @@ def normalize_monitoring_map_for_detail(mapped):
     return {'headers': list(RAW_COLUMNS), 'rows': rows}
 
 
-def publish_detail_snapshots(master, raw):
+def load_history_edges():
+    # Riwayat hanya untuk label audit, bukan dasar penjumlahan realisasi.
+    try:
+        data = fetch_one(HISTORY_DATA_ID, 'HISTORYRUP', 'A1:M9500', 'kd_rup_lama')
+        head = data['headers']
+        fields = ('kd_rup_lama', 'kd_rup_baru', 'jenis_revisi')
+        if any(x not in head for x in fields):
+            raise ValueError('Kolom riwayat tidak lengkap')
+        indexes = [head.index(x) for x in fields]
+        edges = set()
+        for row in data['rows']:
+            old, new, kind = (row[i].strip() if i < len(row) else '' for i in indexes)
+            if old and new and old != new:
+                edges.add((old, new, kind))
+        return sorted(edges)
+    except Exception as error:
+        print(f'  HISTORYRUP tidak tersedia; relasi riwayat hanya ditampilkan jika sudah ada di data transaksi: {error}', flush=True)
+        return []
+
+
+def publish_detail_snapshots(master, raw, history_edges=()):
     """Prepare tiny per-OPD files, never expose an entire 12k-row dataset to visitors.
 
     All input data must be fetched and validated before touching published files.
@@ -162,6 +183,9 @@ def publish_detail_snapshots(master, raw):
 
     master_groups = project(master, MASTER_COLUMNS, 'Satuan Kerja')
     raw_groups = project(raw, RAW_COLUMNS, 'Nama Satuan Kerja')
+    by_new = {}
+    for old, new, kind in history_edges:
+        by_new.setdefault(new, []).append([old, new, kind])
     existing = None
     manifest_file = DETAIL_DIR / 'index.json'
     if manifest_file.exists():
@@ -174,9 +198,12 @@ def publish_detail_snapshots(master, raw):
     for opd in sorted(set(master_groups) | set(raw_groups)):
         # The OPD hash is stable; the data hash changes only on a real edit.
         file_name = hashlib.sha256(opd.encode('utf-8')).hexdigest()[:16] + '.json'
+        known_codes = {str(r[1]).strip() for r in master_groups.get(opd, []) if len(r) > 1}
+        history = [edge for code in known_codes for edge in by_new.get(code, [])]
         item = {
             'version': 1,
             'opd': opd,
+            'history': history,
             'master': {'headers': MASTER_COLUMNS, 'rows': master_groups.get(opd, [])},
             'raw': {'headers': RAW_COLUMNS, 'rows': raw_groups.get(opd, [])},
         }
@@ -249,7 +276,8 @@ def main():
             # jangan mencampurkan sumber itu dengan tampilan detail.
             mapped = fetch_one(MONITORING_DATA_ID, 'D_REALISASI_MAP', 'A1:P14000', 'Kode RUP')
             detail_raw = normalize_monitoring_map_for_detail(mapped)
-            publish_detail_snapshots(master, detail_raw)
+            history_edges = load_history_edges()
+            publish_detail_snapshots(master, detail_raw, history_edges)
         except Exception as error:
             # Keep last known good per-OPD snapshots. The browser falls back
             # to live Sheets if the old index is too stale.
