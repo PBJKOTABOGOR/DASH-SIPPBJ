@@ -98,10 +98,20 @@
   }
 
   async function checkForUpdate() {
-    if (document.hidden || checkPromise || !snapshot || Date.now() - lastCheck < CHECK_INTERVAL_MS) return;
+    if (document.hidden || checkPromise || Date.now() - lastCheck < CHECK_INTERVAL_MS) return;
     lastCheck = Date.now();
     checkPromise = (async () => {
       try {
+        // Bila snapshot belum ada saat awal buka, coba pulihkan otomatis.
+        if (!snapshot) {
+          await loadSnapshot();
+          if (snapshot) {
+            window.dispatchEvent(new CustomEvent('sippbj:dashboard-snapshot-updated', {
+              detail: {digest: snapshot.digest, generatedAt: snapshot.generatedAt}
+            }));
+          }
+          return;
+        }
         const metaUrl = new URL('assets/data/dashboard-boot-meta.json?v=' + Date.now(), document.baseURI);
         const meta = await fetchJson(metaUrl.href);
         if (typeof meta.digest !== 'string' || !meta.digest || meta.digest === snapshot.digest) return;
