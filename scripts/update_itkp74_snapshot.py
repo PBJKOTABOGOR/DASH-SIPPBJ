@@ -135,8 +135,8 @@ def normalize_monitoring_map_for_detail(mapped):
         items = [value(row, column if column != 'Total Nilai (Rp)' else 'Nilai Realisasi')
                  for column in RAW_COLUMNS]
         rows.append(items)
-    if len(rows) < 1000:
-        raise ValueError('D_REALISASI_MAP has too few rows; keep last valid snapshot to avoid partial publication.')
+    if not rows:
+        raise ValueError('D_REALISASI_MAP has no detail rows; keep last valid snapshot.')
     return {'headers': list(RAW_COLUMNS), 'rows': rows}
 
 
@@ -294,6 +294,8 @@ def main():
             # jangan mencampurkan sumber itu dengan tampilan detail.
             mapped = fetch_one(MONITORING_DATA_ID, 'D_REALISASI_MAP', 'A1:P14000', 'Kode RUP')
             detail_raw = normalize_monitoring_map_for_detail(mapped)
+            if len(detail_raw['rows']) < 1000:
+                raise ValueError('D_REALISASI_MAP incomplete: fewer than 1,000 records; keep existing detail snapshot.')
             history_edges = load_history_edges()
             publish_detail_snapshots(master, detail_raw, history_edges)
         except Exception as error:
