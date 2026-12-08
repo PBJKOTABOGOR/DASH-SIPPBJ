@@ -39,6 +39,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A assets/data/itkp74-boot.json
           git add -A assets/data/dashboard-boot.json.gz
+          git add -A assets/data/dashboard-boot-meta.json
           if [ -d assets/data/itkp74-details ]; then
             git add -A assets/data/itkp74-details/
           fi
