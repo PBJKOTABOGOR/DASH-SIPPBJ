@@ -680,6 +680,17 @@
         if(!newByOld.has(old))newByOld.set(old,new Set());
         newByOld.get(old).add(next);
       });
+      function historyAncestors(code){
+        const id=String(code||'').trim(),seen=new Set([id]),pending=[id];
+        while(pending.length&&seen.size<100){
+          const here=pending.pop();
+          (historyByNew.get(here)||[]).forEach(old=>{
+            if(!seen.has(old)){seen.add(old);pending.push(old);}
+          });
+        }
+        seen.delete(id);
+        return [...seen];
+      }
       const masterByKode=new Map(masterRows.filter(r=>r.kodeRup).map(r=>[String(r.kodeRup),r]));
       const grouped=new Map();
       relRaw.forEach((r,idx)=>{
@@ -698,7 +709,7 @@
         out.push({kodeRup:g.kodeRup,kodePaket:g.kodePaket,name:g.name||(m?m.nama:''),program:m?m.program:'',kegiatan:m?m.kegiatan:'',subKegiatan:m?m.subKegiatan:'',method:g.method||(m?m.metode:''),source:[...g.source].join(', '),sourceCount:g.source.size,historyKodeRup:[...g.historyCodes].join(' / '),pagu,realisasi:g.realisasi,realisasiTransaksional:g.realisasiTransaksional,realisasiPencatatan:g.realisasiPencatatan,sisa:pagu>0?Math.max(0,pagu-g.realisasi):0});
       });
       out.forEach(r=>{
-        r.historyRelated=[...(historyByNew.get(String(r.kodeRup))||[])];
+        r.historyRelated=historyAncestors(r.kodeRup);
         r.historyNew=[...(newByOld.get(String(r.kodeRup))||[])];
       });
       const hasCode=new Set(out.filter(r=>r.kodeRup).map(r=>String(r.kodeRup)));
@@ -707,7 +718,7 @@
 
           // Jika ada transaksi kode lama, jangan menjumlah nilai rekap lagi:
           // satu paket bisa tampil ganda bila asal kode saling terkait.
-          const confirmedOld=[...(historyByNew.get(String(m.kodeRup))||[])];
+          const confirmedOld=historyAncestors(m.kodeRup);
           const likelyOld=relRaw.filter(r=>r.kodeRup&&r.kodeRup!==m.kodeRup&&
             (confirmedOld.includes(r.kodeRup)||
              (r.nama&&m.nama&&r.nama.trim().toUpperCase()===m.nama.trim().toUpperCase())));
