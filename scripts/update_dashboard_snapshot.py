@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 DEST = Path(__file__).resolve().parent.parent / 'assets' / 'data' / 'dashboard-boot.json.gz'
+META = DEST.with_name('dashboard-boot-meta.json')
 SOURCES = {
     'itkp': ('1OCmZUvwa48ieHrswASks4J1v9JY8ikIZ4hKwiIXSWyU', 'sheet', 'FIX ITKP OPD', ['Satuan Kerja', 'Nilai ITKP Indikator Pemanfaatan Sistem - skor maksimal 30 (point)']),
     'perencanaan': ('1ccDgtXNATxSYMZuDgd3polvRiTFNiFnjIGMP7b9qmrU', 'gid', '1819757327', ['Nama Satuan Kerja', 'Metode Pengadaan', 'Nilai Pagu']),
@@ -57,6 +58,23 @@ def read_csv(item):
                 raise RuntimeError(f'{name}: {error}') from error
             time.sleep(2 * (attempt + 1))
 
+def publish_meta(payload):
+    # Tiny manifest lets an open dashboard discover updates without downloading
+    # the large compressed snapshot on every check.
+    meta = {
+        'version': 1,
+        'generatedAt': payload['generatedAt'],
+        'digest': payload['digest'],
+    }
+    text = json.dumps(meta, ensure_ascii=False, separators=(',', ':'))
+    META.parent.mkdir(parents=True, exist_ok=True)
+    if META.exists() and META.read_text('utf-8') == text:
+        return
+    temporary = META.with_suffix('.json.tmp')
+    temporary.write_text(text, encoding='utf-8')
+    os.replace(temporary, META)
+
+
 def main():
     with ThreadPoolExecutor(max_workers=3) as executor:
         csv_data = dict(executor.map(read_csv, SOURCES.items()))
@@ -72,6 +90,7 @@ def main():
         try:
             updated = datetime.fromisoformat(previous['generatedAt'].replace('Z', '+00:00'))
             if (datetime.now(timezone.utc) - updated).total_seconds() < 6 * 3600:
+                publish_meta(previous)
                 print('Snapshot unchanged and fresh.')
                 return
         except (KeyError, ValueError, TypeError):
@@ -87,6 +106,7 @@ def main():
     temporary = DEST.with_suffix('.json.gz.tmp')
     temporary.write_bytes(encoded)
     os.replace(temporary, DEST)
+    publish_meta(payload)
     print(f'Snapshot updated: {len(encoded)} bytes', flush=True)
 
 if __name__ == '__main__':
