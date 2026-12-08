@@ -199,7 +199,25 @@ def publish_detail_snapshots(master, raw, history_edges=()):
         # The OPD hash is stable; the data hash changes only on a real edit.
         file_name = hashlib.sha256(opd.encode('utf-8')).hexdigest()[:16] + '.json'
         known_codes = {str(r[1]).strip() for r in master_groups.get(opd, []) if len(r) > 1}
-        history = [edge for code in known_codes for edge in by_new.get(code, [])]
+        # Sertakan mata rantai lama -> baru (mis. 62744968 -> 66972182 -> 68141789).
+        # Ini hanya label audit, bukan instruksi mengalihkan nilai realisasi.
+        history = []
+        visited_edges = set()
+        for kode in known_codes:
+            queue = [kode]
+            visited_codes = set()
+            while queue and len(visited_codes) < 100:
+                current = queue.pop()
+                if current in visited_codes:
+                    continue
+                visited_codes.add(current)
+                for edge in by_new.get(current, []):
+                    key = tuple(edge)
+                    if key not in visited_edges:
+                        visited_edges.add(key)
+                        history.append(edge)
+                    if edge[0] not in visited_codes:
+                        queue.append(edge[0])
         item = {
             'version': 1,
             'opd': opd,
