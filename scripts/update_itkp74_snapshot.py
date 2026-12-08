@@ -135,8 +135,8 @@ def normalize_monitoring_map_for_detail(mapped):
         items = [value(row, column if column != 'Total Nilai (Rp)' else 'Nilai Realisasi')
                  for column in RAW_COLUMNS]
         rows.append(items)
-    if not rows:
-        raise ValueError('D_REALISASI_MAP has no detail rows; keep last valid snapshot.')
+    if len(rows) < 1000:
+        raise ValueError('D_REALISASI_MAP has too few rows; keep last valid snapshot to avoid partial publication.')
     return {'headers': list(RAW_COLUMNS), 'rows': rows}
 
 
