@@ -577,6 +577,7 @@
         <div class="itkp74-panel-head"><div><h3>Detail Paket - ${esc(d.opd)}</h3><p>${esc(metricLabel)} • ${fmtInt(rows.length)} paket/transaksi sesuai filter.</p></div><div class="itkp74-panel-actions"><button class="itkp74-btn itkp74-btn-soft" data-close-detail>Tutup Detail</button><button class="itkp74-btn itkp74-btn-primary" data-export-detail>Export Detail XLSX</button></div></div>
         ${isNtMetric?`<div class="itkp74-analysis-box"><strong>Nilai indikator hanya dari Non Tender transaksional.</strong> Pencatatan Non Tender tetap ditampilkan untuk pemeriksaan dan masuk Digitalisasi PBJ. Kolom Total Realisasi adalah total yang terekam, <strong>bukan</strong> numerator indikator. Jika kedua sumber ada pada satu Kode RUP, statusnya DOUBEL INPUT.</div>`:''}
         ${d.key==='all'?`<div class="itkp74-analysis-box"><strong>Catatan:</strong> Detail semua paket menampilkan seluruh nilai yang terekam. Pilih metode <strong>Pengadaan Langsung</strong> atau <strong>Penunjukan Langsung</strong> untuk melihat pemisahan realisasi transaksional dan pencatatan.</div>`:''}
+         ${rows.some(r=>r.rekapOnly)?'<div class="itkp74-analysis-box"><strong>Perlu sinkronisasi:</strong> Nilai rekap ITKP tersedia tetapi transaksi di sumber Monitoring Realisasi belum ditemukan pada snapshot ini. Nilai sementara ditampilkan untuk penelusuran dan bukan dianggap transaksi terverifikasi. Coba Refresh setelah sumber diperbarui.</div>':''}
         ${summary}
         <div class="itkp74-detail-filter">
           <label class="itkp74-field"><span>Metode</span><select id="itkp74DetailMethod"><option value="">Semua Metode</option>${methods.map(v=>`<option value="${escAttr(v)}" ${d.method===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
@@ -604,9 +605,10 @@
         return `<tr class="${rowClass}"><td>${no}</td><td>${esc(r.kodeRup||'-')}</td><td>${esc(r.kodePaket||'-')}</td><td class="pkg-name">${esc(r.name||'-')}</td><td class="planning-cell">${planningPathHtml(r)}</td><td>${esc(r.method||'-')}</td><td class="num">${r.pagu>0?fmtRp(r.pagu):'-'}</td><td class="num strong">${fmtRp(trans)}</td><td class="num">${fmtRp(penc)}</td><td class="num strong">${fmtRp(r.realisasi)}</td><td class="num">${r.pagu>0?fmtRp(r.sisa):'-'}</td><td>${statusBadge(status)}</td></tr>`;
       }
       const double=num(r.sourceCount)>1;
-      const rowClass=!r.kodeRup?'row-danger':double?'row-danger':r.realisasi<=0?'row-warning':r.sisa<=0&&r.pagu>0?'row-success':'';
-      const status=!r.kodeRup?'PERLU CEK KODE RUP':double?'DOUBEL INPUT':r.realisasi>0?'SUDAH TERCATAT':'BELUM TERCATAT';
-      return `<tr class="${rowClass}"><td>${no}</td><td>${esc(r.kodeRup||'-')}</td><td>${esc(r.kodePaket||'-')}</td><td class="pkg-name">${esc(r.name||'-')}</td><td class="planning-cell">${planningPathHtml(r)}</td><td>${esc(r.method||'-')}</td><td>${esc(r.source||'-')}</td><td class="num">${r.pagu>0?fmtRp(r.pagu):'-'}</td><td class="num strong">${fmtRp(r.realisasi)}</td><td class="num">${r.pagu>0?fmtRp(r.sisa):'-'}</td><td>${statusBadge(status)}</td></tr>`;
+      const rowClass=!r.kodeRup?'row-danger':double?'row-danger':r.rekapOnly?'row-warning':r.realisasi<=0?'row-warning':r.sisa<=0&&r.pagu>0?'row-success':'';
+      const status=!r.kodeRup?'PERLU CEK KODE RUP':double?'DOUBEL INPUT':r.rekapOnly?'PERLU SINKRON DATA':r.realisasi>0?'SUDAH TERCATAT':'BELUM TERCATAT';
+      const historyNote=r.historyKodeRup&&r.historyKodeRup!==r.kodeRup?`<div class="itkp74-muted" title="Kode RUP transaksi sebelum pemetaan">Kode riwayat: ${esc(r.historyKodeRup)}</div>`:'';
+      return `<tr class="${rowClass}"><td>${no}</td><td>${esc(r.kodeRup||'-')}</td><td>${esc(r.kodePaket||'-')}${historyNote}</td><td class="pkg-name">${esc(r.name||'-')}</td><td class="planning-cell">${planningPathHtml(r)}</td><td>${esc(r.method||'-')}</td><td>${esc(r.source||'-')}</td><td class="num">${r.pagu>0?fmtRp(r.pagu):'-'}</td><td class="num strong">${fmtRp(r.realisasi)}</td><td class="num">${r.pagu>0?fmtRp(r.sisa):'-'}</td><td>${statusBadge(status)}</td></tr>`;
     }
 
     function filteredDetailRows(){
@@ -668,22 +670,33 @@
       const grouped=new Map();
       relRaw.forEach((r,idx)=>{
         const k=r.kodeRup?`RUP:${r.kodeRup}`:`NO_RUP:${r.kodePaket||idx}:${idx}`;
-        if(!grouped.has(k)) grouped.set(k,{kodeRup:r.kodeRup||'',kodePaket:r.kodePaket||'',name:r.nama||'',method:r.metode||'',source:new Set(),realisasi:0,realisasiTransaksional:0,realisasiPencatatan:0,status:new Set()});
+        if(!grouped.has(k)) grouped.set(k,{kodeRup:r.kodeRup||'',kodePaket:r.kodePaket||'',name:r.nama||'',method:r.metode||'',source:new Set(),realisasi:0,realisasiTransaksional:0,realisasiPencatatan:0,status:new Set(),historyCodes:new Set()});
         const g=grouped.get(k);
         g.realisasi+=r.nilai;
         if(r.sumber==='Non Tender')g.realisasiTransaksional+=r.nilai;
         if(r.sumber==='Pencatatan Non Tender')g.realisasiPencatatan+=r.nilai;
-        g.source.add(r.sumber||'-');if(r.statusPaket)g.status.add(r.statusPaket);if(!g.name&&r.nama)g.name=r.nama;if(!g.method&&r.metode)g.method=r.metode;
+        g.source.add(r.sumber||'-');if(r.statusPaket)g.status.add(r.statusPaket);if(r.historyKodeRup)g.historyCodes.add(r.historyKodeRup);if(!g.name&&r.nama)g.name=r.nama;if(!g.method&&r.metode)g.method=r.metode;
       });
       const out=[];
       grouped.forEach(g=>{
         const m=g.kodeRup?masterByKode.get(String(g.kodeRup)):null;
         const pagu=m?m.pagu:0;
-        out.push({kodeRup:g.kodeRup,kodePaket:g.kodePaket,name:g.name||(m?m.nama:''),program:m?m.program:'',kegiatan:m?m.kegiatan:'',subKegiatan:m?m.subKegiatan:'',method:g.method||(m?m.metode:''),source:[...g.source].join(', '),sourceCount:g.source.size,pagu,realisasi:g.realisasi,realisasiTransaksional:g.realisasiTransaksional,realisasiPencatatan:g.realisasiPencatatan,sisa:pagu>0?Math.max(0,pagu-g.realisasi):0});
+        out.push({kodeRup:g.kodeRup,kodePaket:g.kodePaket,name:g.name||(m?m.nama:''),program:m?m.program:'',kegiatan:m?m.kegiatan:'',subKegiatan:m?m.subKegiatan:'',method:g.method||(m?m.metode:''),source:[...g.source].join(', '),sourceCount:g.source.size,historyKodeRup:[...g.historyCodes].join(' / '),pagu,realisasi:g.realisasi,realisasiTransaksional:g.realisasiTransaksional,realisasiPencatatan:g.realisasiPencatatan,sisa:pagu>0?Math.max(0,pagu-g.realisasi):0});
       });
       const hasCode=new Set(out.filter(r=>r.kodeRup).map(r=>String(r.kodeRup)));
       masterRows.forEach(m=>{
-        if(m.kodeRup&&!hasCode.has(String(m.kodeRup))) out.push({kodeRup:m.kodeRup,kodePaket:'',name:m.nama,program:m.program,kegiatan:m.kegiatan,subKegiatan:m.subKegiatan,method:m.metode,source:'-',sourceCount:0,pagu:m.pagu,realisasi:0,realisasiTransaksional:0,realisasiPencatatan:0,sisa:m.pagu});
+        if(m.kodeRup&&!hasCode.has(String(m.kodeRup))) {
+          // Jangan klaim belum tercatat bila rekap ITKP sudah mencatat nilai.
+          // Angka master hanya cadangan sementara, ditandai perlu sinkron.
+          // Jangan tambahkan angka tersebut ke indikator transaksional.
+          const rekapOnly=!isNtMetric&&num(m.realisasi)>0;
+          const nilai=rekapOnly?num(m.realisasi):0;
+          out.push({kodeRup:m.kodeRup,kodePaket:'',name:m.nama,program:m.program,
+            kegiatan:m.kegiatan,subKegiatan:m.subKegiatan,method:m.metode,
+            source:rekapOnly?'REKAP ITKP (DETAIL BELUM SINKRON)':'-',
+            sourceCount:0,rekapOnly,pagu:m.pagu,realisasi:nilai,
+            realisasiTransaksional:0,realisasiPencatatan:0,sisa:Math.max(0,m.pagu-nilai)});
+        }
       });
       return out.sort((a,b)=>{
         if(Boolean(a.kodeRup)!==Boolean(b.kodeRup)) return a.kodeRup?-1:1;
@@ -704,7 +717,7 @@
           if(!response.ok)throw new Error(`HTTP ${response.status} indeks detail`);
           const data=await response.json();
           const generated=Date.parse(data.generatedAt);
-          if(data.version!==1||!data.opds||typeof data.opds!=='object'||
+          if(data.version!==1||data.detailSource!=='D_REALISASI_MAP'||!data.opds||typeof data.opds!=='object'||
              !Number.isFinite(generated)||Date.now()-generated>DETAIL_SNAPSHOT_MAX_AGE||generated-Date.now()>300000)
             throw new Error('Indeks detail belum tersedia atau sudah kedaluwarsa.');
           const bootGenerated=Date.parse(window.__itkp74SnapshotGeneratedAt||'');
@@ -1105,7 +1118,7 @@
   function normalizeControl(rows){return rows.map(r=>({check:s(r,'Pemeriksaan'),value:v(r,'Hasil'),status:s(r,'Status'),note:s(r,'Keterangan')})).filter(r=>r.check);}
   function normalizeTanpaRup(rows){return rows.map(r=>({opd:s(r,'Nama Satuan Kerja'),kodeRup:v(r,'Kode RUP'),kodePaket:v(r,'Kode Paket'),jenis:s(r,'Jenis Pengadaan'),metode:s(r,'Metode Pengadaan'),nama:s(r,'Nama Paket'),penyedia:s(r,'Nama Penyedia'),statusPaket:s(r,'Status Paket'),nilai:n(r,'Total Nilai (Rp)'),sumber:s(r,'Sumber Transaksi'),status:s(r,'Status Link RUP')})).filter(r=>r.opd);}
   function normalizeMaster(rows){return rows.map(r=>{const pagu=n(r,'Pagu RUP'),realisasi=n(r,'Total Realisasi');return {opd:s(r,'Satuan Kerja'),kodeRup:String(v(r,'Kode RUP')??'').trim(),nama:s(r,'Nama Paket'),program:s(r,'Program'),kegiatan:s(r,'Kegiatan'),subKegiatan:s(r,'Sub Kegiatan'),jenis:s(r,'Jenis RUP'),metode:s(r,'Metode RUP'),pagu,realisasi,status:s(r,'Status Monitoring')};}).filter(r=>r.opd);}
-  function normalizeRaw(rows){return rows.map(r=>({opd:s(r,'Nama Satuan Kerja'),kodeRup:String(v(r,'Kode RUP')??'').trim(),kodePaket:String(v(r,'Kode Paket')??'').trim(),jenis:s(r,'Jenis Pengadaan'),metode:s(r,'Metode Pengadaan'),nama:s(r,'Nama Paket'),penyedia:s(r,'Nama Penyedia'),statusPaket:s(r,'Status Paket'),nilai:n(r,'Total Nilai (Rp)'),sumber:s(r,'Sumber Transaksi')})).filter(r=>r.opd);}
+  function normalizeRaw(rows){return rows.map(r=>({opd:s(r,'Nama Satuan Kerja'),kodeRup:String(v(r,'Kode RUP')??'').trim(),kodePaket:String(v(r,'Kode Paket')??'').trim(),jenis:s(r,'Jenis Pengadaan'),metode:s(r,'Metode Pengadaan'),nama:s(r,'Nama Paket'),penyedia:s(r,'Nama Penyedia'),statusPaket:s(r,'Status Paket'),nilai:n(r,'Total Nilai (Rp)'),sumber:s(r,'Sumber Transaksi'),historyKodeRup:s(r,'History Kode RUP')})).filter(r=>r.opd);}
 
   function csvToObjects(text){const rows=parseCsv(text);if(!rows.length)return[];const headers=rows[0].map(h=>String(h||'').trim());return rows.slice(1).filter(row=>row.some(cell=>String(cell||'').trim()!=='')).map(row=>{const o={};headers.forEach((h,i)=>{if(h)o[h]=row[i]??'';});return o;});}
   function parseCsv(text){const rows=[];let row=[],field='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){field+='"';i++;}else if(c==='"'){quoted=false;}else field+=c;}else{if(c==='"')quoted=true;else if(c===','){row.push(field);field='';}else if(c==='\n'){row.push(field);rows.push(row);row=[];field='';}else if(c!=='\r')field+=c;}}if(field!==''||row.length){row.push(field);rows.push(row);}return rows;}
