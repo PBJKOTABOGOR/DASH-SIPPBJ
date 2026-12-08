@@ -19,6 +19,8 @@ from urllib.request import Request, urlopen
 
 DATA_ID = '1sjrl57Gv9K0Xv_KNcPJSZggGDsFa0tv7DyRSUcc_JAM'
 TOKO_ID = '1ccDgtXNATxSYMZuDgd3polvRiTFNiFnjIGMP7b9qmrU'
+# Sama dengan sumber menu Monitoring Realisasi (D_REALISASI_MAP).
+MONITORING_DATA_ID = TOKO_ID
 SOURCES = [
     (DATA_ID, 'ITKP_REKAP_OPD', 'A1:AD250', 'Satuan Kerja'),
     (DATA_ID, 'ITKP_TARGET_OPD', 'A1:N250', 'Satuan Kerja'),
@@ -29,7 +31,7 @@ SOURCES = [
 OUTPUT = Path(__file__).resolve().parent.parent / 'assets' / 'data' / 'itkp74-boot.json'
 DETAIL_DIR = OUTPUT.parent / 'itkp74-details'
 MASTER_COLUMNS = ('Satuan Kerja', 'Kode RUP', 'Nama Paket', 'Program', 'Kegiatan', 'Sub Kegiatan', 'Jenis RUP', 'Metode RUP', 'Pagu RUP', 'Total Realisasi', 'Status Monitoring')
-RAW_COLUMNS = ('Nama Satuan Kerja', 'Kode RUP', 'Kode Paket', 'Jenis Pengadaan', 'Metode Pengadaan', 'Nama Paket', 'Nama Penyedia', 'Status Paket', 'Total Nilai (Rp)', 'Sumber Transaksi')
+RAW_COLUMNS = ('Nama Satuan Kerja', 'Kode RUP', 'Kode Paket', 'Jenis Pengadaan', 'Metode Pengadaan', 'Nama Paket', 'Nama Penyedia', 'Status Paket', 'Total Nilai (Rp)', 'Sumber Transaksi', 'History Kode RUP')
 
 
 def fetch_one(spreadsheet_id, sheet, range_, required_header):
@@ -106,6 +108,37 @@ def write_if_changed(path, content):
     return True
 
 
+def normalize_monitoring_map_for_detail(mapped):
+    """Adapt D_REALISASI_MAP to the detail UI without changing ITKP numerator.
+
+    Monitoring Realisasi uses the D_REALISASI_MAP mapping, including current
+    RUP codes and historical-code normalization. Retain the original history
+    column for transparent display; never sum different RUPs blindly.
+    """
+    header = mapped['headers']
+    required = (
+        'Nama Satuan Kerja', 'Kode RUP', 'Kode Paket', 'Jenis Pengadaan',
+        'Metode Pengadaan', 'Nama Paket', 'Nama Penyedia', 'Status Paket',
+        'Nilai Realisasi', 'Sumber Transaksi', 'History Kode RUP'
+    )
+    missing = [name for name in required if name not in header]
+    if missing:
+        raise ValueError(f'D_REALISASI_MAP missing columns: {missing}')
+    lookup = {name: header.index(name) for name in required}
+    value = lambda row, name: row[lookup[name]].strip() if len(row) > lookup[name] else ''
+    rows = []
+    for row in mapped['rows']:
+        opd = value(row, 'Nama Satuan Kerja')
+        if not opd:
+            continue
+        items = [value(row, column if column != 'Total Nilai (Rp)' else 'Nilai Realisasi')
+                 for column in RAW_COLUMNS]
+        rows.append(items)
+    if not rows:
+        raise ValueError('D_REALISASI_MAP has no detail rows; keep last valid snapshot.')
+    return {'headers': list(RAW_COLUMNS), 'rows': rows}
+
+
 def publish_detail_snapshots(master, raw):
     """Prepare tiny per-OPD files, never expose an entire 12k-row dataset to visitors.
 
@@ -159,7 +192,7 @@ def publish_detail_snapshots(master, raw):
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(existing['generatedAt'].replace('Z','+00:00'))).total_seconds()
         except (ValueError, TypeError):
             pass
-    unchanged = existing and existing.get('opds') == mapping
+    unchanged = existing and existing.get('detailSource') == 'D_REALISASI_MAP' and existing.get('opds') == mapping
     if unchanged and age < 6 * 3600 and all((DETAIL_DIR / name).exists() for name in rendered):
         print('  Detail per OPD masih sama; tidak perlu commit.', flush=True)
         return
@@ -171,7 +204,7 @@ def publish_detail_snapshots(master, raw):
     for old in DETAIL_DIR.glob('*.json'):
         if old.name != 'index.json' and old.name not in rendered:
             old.unlink()
-    manifest = {'version': 1, 'generatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'), 'opds': mapping}
+    manifest = {'version': 1, 'detailSource': 'D_REALISASI_MAP', 'generatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'), 'opds': mapping}
     write_if_changed(manifest_file, json.dumps(manifest, ensure_ascii=False, separators=(',', ':')))
     print(f'  Detail cepat: {len(mapping)} OPD, {changed_count} file diperbarui', flush=True)
 
@@ -211,7 +244,12 @@ def main():
                 if code in codes: toko_map[code] = row[opd_idx].strip()
             print(f'  MASTER lookup ringkas: {len(toko_map)} kode RUP ditemukan', flush=True)
         try:
-            publish_detail_snapshots(master, raw)
+            # Detail memakai dataset yang SAMA dengan Monitoring Realisasi.
+            # RAW_REALISASI tetap untuk perhitungan indikator PL/Penunjukan,
+            # jangan mencampurkan sumber itu dengan tampilan detail.
+            mapped = fetch_one(MONITORING_DATA_ID, 'D_REALISASI_MAP', 'A1:P14000', 'Kode RUP')
+            detail_raw = normalize_monitoring_map_for_detail(mapped)
+            publish_detail_snapshots(master, detail_raw)
         except Exception as error:
             # Keep last known good per-OPD snapshots. The browser falls back
             # to live Sheets if the old index is too stale.
