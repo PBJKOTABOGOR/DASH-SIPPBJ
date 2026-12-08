@@ -578,6 +578,7 @@
         ${isNtMetric?`<div class="itkp74-analysis-box"><strong>Nilai indikator hanya dari Non Tender transaksional.</strong> Pencatatan Non Tender tetap ditampilkan untuk pemeriksaan dan masuk Digitalisasi PBJ. Kolom Total Realisasi adalah total yang terekam, <strong>bukan</strong> numerator indikator. Jika kedua sumber ada pada satu Kode RUP, statusnya DOUBEL INPUT.</div>`:''}
         ${d.key==='all'?`<div class="itkp74-analysis-box"><strong>Catatan:</strong> Detail semua paket menampilkan seluruh nilai yang terekam. Pilih metode <strong>Pengadaan Langsung</strong> atau <strong>Penunjukan Langsung</strong> untuk melihat pemisahan realisasi transaksional dan pencatatan.</div>`:''}
          ${rows.some(r=>r.rekapOnly)?'<div class="itkp74-analysis-box"><strong>Perlu sinkronisasi:</strong> Nilai rekap ITKP tersedia tetapi transaksi di sumber Monitoring Realisasi belum ditemukan pada snapshot ini. Nilai sementara ditampilkan untuk penelusuran dan bukan dianggap transaksi terverifikasi. Coba Refresh setelah sumber diperbarui.</div>':''}
+         ${rows.some(r=>r.historyReview)?'<div class="itkp74-analysis-box"><strong>Perlu verifikasi riwayat RUP:</strong> Ada transaksi pada kode lama/terkait. Nilainya tidak otomatis dipindahkan ke RUP baru agar tidak terhitung ganda. Cek riwayat dan kode paket pada Monitoring Realisasi.</div>':''}
         ${summary}
         <div class="itkp74-detail-filter">
           <label class="itkp74-field"><span>Metode</span><select id="itkp74DetailMethod"><option value="">Semua Metode</option>${methods.map(v=>`<option value="${escAttr(v)}" ${d.method===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
@@ -605,10 +606,12 @@
         return `<tr class="${rowClass}"><td>${no}</td><td>${esc(r.kodeRup||'-')}</td><td>${esc(r.kodePaket||'-')}</td><td class="pkg-name">${esc(r.name||'-')}</td><td class="planning-cell">${planningPathHtml(r)}</td><td>${esc(r.method||'-')}</td><td class="num">${r.pagu>0?fmtRp(r.pagu):'-'}</td><td class="num strong">${fmtRp(trans)}</td><td class="num">${fmtRp(penc)}</td><td class="num strong">${fmtRp(r.realisasi)}</td><td class="num">${r.pagu>0?fmtRp(r.sisa):'-'}</td><td>${statusBadge(status)}</td></tr>`;
       }
       const double=num(r.sourceCount)>1;
-      const rowClass=!r.kodeRup?'row-danger':double?'row-danger':r.rekapOnly?'row-warning':r.realisasi<=0?'row-warning':r.sisa<=0&&r.pagu>0?'row-success':'';
-      const status=!r.kodeRup?'PERLU CEK KODE RUP':double?'DOUBEL INPUT':r.rekapOnly?'PERLU SINKRON DATA':r.realisasi>0?'SUDAH TERCATAT':'BELUM TERCATAT';
-      const historyNote=r.historyKodeRup&&r.historyKodeRup!==r.kodeRup?`<div class="itkp74-muted" title="Kode RUP transaksi sebelum pemetaan">Kode riwayat: ${esc(r.historyKodeRup)}</div>`:'';
-      return `<tr class="${rowClass}"><td>${no}</td><td>${esc(r.kodeRup||'-')}</td><td>${esc(r.kodePaket||'-')}${historyNote}</td><td class="pkg-name">${esc(r.name||'-')}</td><td class="planning-cell">${planningPathHtml(r)}</td><td>${esc(r.method||'-')}</td><td>${esc(r.source||'-')}</td><td class="num">${r.pagu>0?fmtRp(r.pagu):'-'}</td><td class="num strong">${fmtRp(r.realisasi)}</td><td class="num">${r.pagu>0?fmtRp(r.sisa):'-'}</td><td>${statusBadge(status)}</td></tr>`;
+      const rowClass=!r.kodeRup?'row-danger':double?'row-danger':r.rekapOnly||r.historyReview?'row-warning':r.realisasi<=0?'row-warning':r.sisa<=0&&r.pagu>0?'row-success':'';
+      const status=!r.kodeRup?'PERLU CEK KODE RUP':double?'DOUBEL INPUT':r.historyReview?'PERLU VERIFIKASI RIWAYAT':r.rekapOnly?'PERLU SINKRON DATA':r.realisasi>0?'SUDAH TERCATAT':'BELUM TERCATAT';
+      const related=[...new Set([...(r.historyRelated||[]),...(r.historyKodeRup&&r.historyKodeRup!==r.kodeRup?[r.historyKodeRup]:[])])];
+      const historyNote=related.length?`<div class="itkp74-muted" title="RUP terkait menurut HISTORYRUP / sumber transaksi">Kode RUP riwayat: ${esc(related.join(', '))}</div>`:'';
+      const nextNote=r.historyNew?.length?`<div class="itkp74-muted" title="RUP baru sesuai HISTORYRUP, nilai tidak dipindahkan otomatis">RUP baru terkait: ${esc(r.historyNew.join(', '))}</div>`:'';
+      return `<tr class="${rowClass}"><td>${no}</td><td>${esc(r.kodeRup||'-')}${historyNote}${nextNote}</td><td>${esc(r.kodePaket||'-')}</td><td class="pkg-name">${esc(r.name||'-')}</td><td class="planning-cell">${planningPathHtml(r)}</td><td>${esc(r.method||'-')}</td><td>${esc(r.source||'-')}</td><td class="num">${r.pagu>0?fmtRp(r.pagu):'-'}</td><td class="num strong">${fmtRp(r.realisasi)}</td><td class="num">${r.pagu>0?fmtRp(r.sisa):'-'}</td><td>${statusBadge(status)}</td></tr>`;
     }
 
     function filteredDetailRows(){
@@ -666,6 +669,17 @@
       }
       const raw=opdData?await snapshotRawForOpd(opd,opdData):await ensureRaw();
       const relRaw=raw.filter(r=>r.opd===opd&&rawMatchesMetric(r,key));
+      // Riwayat hanya untuk audit; tidak langsung menambahkan nilai antar RUP.
+      const historyByNew=new Map(),newByOld=new Map();
+      (opdData?.history||[]).forEach(edge=>{
+        if(!Array.isArray(edge)||edge.length<2)return;
+        const old=String(edge[0]||'').trim(),next=String(edge[1]||'').trim();
+        if(!old||!next||old===next)return;
+        if(!historyByNew.has(next))historyByNew.set(next,new Set());
+        historyByNew.get(next).add(old);
+        if(!newByOld.has(old))newByOld.set(old,new Set());
+        newByOld.get(old).add(next);
+      });
       const masterByKode=new Map(masterRows.filter(r=>r.kodeRup).map(r=>[String(r.kodeRup),r]));
       const grouped=new Map();
       relRaw.forEach((r,idx)=>{
@@ -683,19 +697,31 @@
         const pagu=m?m.pagu:0;
         out.push({kodeRup:g.kodeRup,kodePaket:g.kodePaket,name:g.name||(m?m.nama:''),program:m?m.program:'',kegiatan:m?m.kegiatan:'',subKegiatan:m?m.subKegiatan:'',method:g.method||(m?m.metode:''),source:[...g.source].join(', '),sourceCount:g.source.size,historyKodeRup:[...g.historyCodes].join(' / '),pagu,realisasi:g.realisasi,realisasiTransaksional:g.realisasiTransaksional,realisasiPencatatan:g.realisasiPencatatan,sisa:pagu>0?Math.max(0,pagu-g.realisasi):0});
       });
+      out.forEach(r=>{
+        r.historyRelated=[...(historyByNew.get(String(r.kodeRup))||[])];
+        r.historyNew=[...(newByOld.get(String(r.kodeRup))||[])];
+      });
       const hasCode=new Set(out.filter(r=>r.kodeRup).map(r=>String(r.kodeRup)));
       masterRows.forEach(m=>{
         if(m.kodeRup&&!hasCode.has(String(m.kodeRup))) {
-          // Jangan klaim belum tercatat bila rekap ITKP sudah mencatat nilai.
-          // Angka master hanya cadangan sementara, ditandai perlu sinkron.
-          // Jangan tambahkan angka tersebut ke indikator transaksional.
-          const rekapOnly=!isNtMetric&&num(m.realisasi)>0;
+
+          // Jika ada transaksi kode lama, jangan menjumlah nilai rekap lagi:
+          // satu paket bisa tampil ganda bila asal kode saling terkait.
+          const confirmedOld=[...(historyByNew.get(String(m.kodeRup))||[])];
+          const likelyOld=relRaw.filter(r=>r.kodeRup&&r.kodeRup!==m.kodeRup&&
+            (confirmedOld.includes(r.kodeRup)||
+             (r.nama&&m.nama&&r.nama.trim().toUpperCase()===m.nama.trim().toUpperCase())));
+          const oldCodes=[...new Set([...confirmedOld,...likelyOld.map(r=>r.kodeRup)])];
+          const historyReview=likelyOld.length>0;
+          const rekapOnly=!isNtMetric&&!historyReview&&num(m.realisasi)>0;
           const nilai=rekapOnly?num(m.realisasi):0;
           out.push({kodeRup:m.kodeRup,kodePaket:'',name:m.nama,program:m.program,
             kegiatan:m.kegiatan,subKegiatan:m.subKegiatan,method:m.metode,
-            source:rekapOnly?'REKAP ITKP (DETAIL BELUM SINKRON)':'-',
-            sourceCount:0,rekapOnly,pagu:m.pagu,realisasi:nilai,
-            realisasiTransaksional:0,realisasiPencatatan:0,sisa:Math.max(0,m.pagu-nilai)});
+            source:historyReview?'ADA TRANSAKSI PADA RUP TERKAIT (PERLU VERIFIKASI)':
+              rekapOnly?'REKAP ITKP (DETAIL BELUM SINKRON)':'-',
+            sourceCount:0,rekapOnly,historyReview,historyRelated:oldCodes,pagu:m.pagu,
+            realisasi:nilai,realisasiTransaksional:0,
+            realisasiPencatatan:0,sisa:Math.max(0,m.pagu-nilai)});
         }
       });
       return out.sort((a,b)=>{
@@ -745,7 +771,7 @@
         const expand=data=>data.rows.map(values=>{
           const row={};data.headers.forEach((name,i)=>{if(name)row[name]=values[i]??'';});return row;
         });
-        return {master:normalizeMaster(expand(payload.master)),raw:normalizeRaw(expand(payload.raw))};
+        return {master:normalizeMaster(expand(payload.master)),raw:normalizeRaw(expand(payload.raw)),history:Array.isArray(payload.history)?payload.history:[]};
       })();
       store.set(key,pending);
       while(store.size>12)store.delete(store.keys().next().value);
