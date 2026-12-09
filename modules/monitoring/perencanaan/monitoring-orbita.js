@@ -58,8 +58,22 @@
       if (!label) return row;
       const intro = 'Proses pemilihan di ORBITA: ' + label + ' (' + item.requestId +
         '). Belum ada transaksi realisasi yang tercatat di sumber utama. ';
-      return {...row, orbita_label: label, orbita_request_id: item.requestId,
-        tindak_lanjut: intro + String(row.tindak_lanjut || '')};
+
+      // Permohonan yang sudah aktif di ORBITA tidak lagi dianggap melewati jadwal
+      // hanya karena transaksi belum masuk ke sumber realisasi. Warning lain
+      // (misalnya masalah kecocokan kode RUP) tetap dipertahankan.
+      const lateNotice = 'Belum ada realisasi dan sudah melewati waktu pemilihan.';
+      const currentWarning = String(row.warning || 'OK').trim();
+      const remainingWarning = currentWarning.includes(lateNotice)
+        ? currentWarning.replace(lateNotice, '').replace(/\s+/g, ' ').trim()
+        : currentWarning;
+      return {...row,
+        orbita_label: label,
+        orbita_request_id: item.requestId,
+        posisi_jadwal: 'Sesuai',
+        warning: remainingWarning || 'OK',
+        tindak_lanjut: intro + String(row.tindak_lanjut || '')
+      };
     });
   }
   // JSONP baca-saja, dimuat SETELAH tabel monitoring utama tampil.
