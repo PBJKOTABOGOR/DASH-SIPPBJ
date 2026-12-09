@@ -19,6 +19,9 @@ from urllib.request import Request, urlopen
 
 DATA_ID = '1sjrl57Gv9K0Xv_KNcPJSZggGDsFa0tv7DyRSUcc_JAM'
 TOKO_ID = '1ccDgtXNATxSYMZuDgd3polvRiTFNiFnjIGMP7b9qmrU'
+# Sama dengan sumber menu Monitoring Realisasi (D_REALISASI_MAP).
+MONITORING_DATA_ID = TOKO_ID
+HISTORY_DATA_ID = '1kp6tPQs18YfzBqUvnvsdQyps2VTy42Hc_qwbUgaITQ0'
 SOURCES = [
     (DATA_ID, 'ITKP_REKAP_OPD', 'A1:AD250', 'Satuan Kerja'),
     (DATA_ID, 'ITKP_TARGET_OPD', 'A1:N250', 'Satuan Kerja'),
@@ -29,7 +32,7 @@ SOURCES = [
 OUTPUT = Path(__file__).resolve().parent.parent / 'assets' / 'data' / 'itkp74-boot.json'
 DETAIL_DIR = OUTPUT.parent / 'itkp74-details'
 MASTER_COLUMNS = ('Satuan Kerja', 'Kode RUP', 'Nama Paket', 'Program', 'Kegiatan', 'Sub Kegiatan', 'Jenis RUP', 'Metode RUP', 'Pagu RUP', 'Total Realisasi', 'Status Monitoring')
-RAW_COLUMNS = ('Nama Satuan Kerja', 'Kode RUP', 'Kode Paket', 'Jenis Pengadaan', 'Metode Pengadaan', 'Nama Paket', 'Nama Penyedia', 'Status Paket', 'Total Nilai (Rp)', 'Sumber Transaksi')
+RAW_COLUMNS = ('Nama Satuan Kerja', 'Kode RUP', 'Kode Paket', 'Jenis Pengadaan', 'Metode Pengadaan', 'Nama Paket', 'Nama Penyedia', 'Status Paket', 'Total Nilai (Rp)', 'Sumber Transaksi', 'History Kode RUP')
 
 
 def fetch_one(spreadsheet_id, sheet, range_, required_header):
@@ -106,7 +109,58 @@ def write_if_changed(path, content):
     return True
 
 
-def publish_detail_snapshots(master, raw):
+def normalize_monitoring_map_for_detail(mapped):
+    """Adapt D_REALISASI_MAP to the detail UI without changing ITKP numerator.
+
+    Monitoring Realisasi uses the D_REALISASI_MAP mapping, including current
+    RUP codes and historical-code normalization. Retain the original history
+    column for transparent display; never sum different RUPs blindly.
+    """
+    header = mapped['headers']
+    required = (
+        'Nama Satuan Kerja', 'Kode RUP', 'Kode Paket', 'Jenis Pengadaan',
+        'Metode Pengadaan', 'Nama Paket', 'Nama Penyedia', 'Status Paket',
+        'Nilai Realisasi', 'Sumber Transaksi', 'History Kode RUP'
+    )
+    missing = [name for name in required if name not in header]
+    if missing:
+        raise ValueError(f'D_REALISASI_MAP missing columns: {missing}')
+    lookup = {name: header.index(name) for name in required}
+    value = lambda row, name: row[lookup[name]].strip() if len(row) > lookup[name] else ''
+    rows = []
+    for row in mapped['rows']:
+        opd = value(row, 'Nama Satuan Kerja')
+        if not opd:
+            continue
+        items = [value(row, column if column != 'Total Nilai (Rp)' else 'Nilai Realisasi')
+                 for column in RAW_COLUMNS]
+        rows.append(items)
+    if not rows:
+        raise ValueError('D_REALISASI_MAP has no detail rows; keep last valid snapshot.')
+    return {'headers': list(RAW_COLUMNS), 'rows': rows}
+
+
+def load_history_edges():
+    # Riwayat hanya untuk label audit, bukan dasar penjumlahan realisasi.
+    try:
+        data = fetch_one(HISTORY_DATA_ID, 'HISTORYRUP', 'A1:M9500', 'kd_rup_lama')
+        head = data['headers']
+        fields = ('kd_rup_lama', 'kd_rup_baru', 'jenis_revisi')
+        if any(x not in head for x in fields):
+            raise ValueError('Kolom riwayat tidak lengkap')
+        indexes = [head.index(x) for x in fields]
+        edges = set()
+        for row in data['rows']:
+            old, new, kind = (row[i].strip() if i < len(row) else '' for i in indexes)
+            if old and new and old != new:
+                edges.add((old, new, kind))
+        return sorted(edges)
+    except Exception as error:
+        print(f'  HISTORYRUP tidak tersedia; relasi riwayat hanya ditampilkan jika sudah ada di data transaksi: {error}', flush=True)
+        return []
+
+
+def publish_detail_snapshots(master, raw, history_edges=()):
     """Prepare tiny per-OPD files, never expose an entire 12k-row dataset to visitors.
 
     All input data must be fetched and validated before touching published files.
@@ -129,6 +183,9 @@ def publish_detail_snapshots(master, raw):
 
     master_groups = project(master, MASTER_COLUMNS, 'Satuan Kerja')
     raw_groups = project(raw, RAW_COLUMNS, 'Nama Satuan Kerja')
+    by_new = {}
+    for old, new, kind in history_edges:
+        by_new.setdefault(new, []).append([old, new, kind])
     existing = None
     manifest_file = DETAIL_DIR / 'index.json'
     if manifest_file.exists():
@@ -141,9 +198,30 @@ def publish_detail_snapshots(master, raw):
     for opd in sorted(set(master_groups) | set(raw_groups)):
         # The OPD hash is stable; the data hash changes only on a real edit.
         file_name = hashlib.sha256(opd.encode('utf-8')).hexdigest()[:16] + '.json'
+        known_codes = {str(r[1]).strip() for r in master_groups.get(opd, []) if len(r) > 1}
+        # Sertakan mata rantai lama -> baru (mis. 62744968 -> 66972182 -> 68141789).
+        # Ini hanya label audit, bukan instruksi mengalihkan nilai realisasi.
+        history = []
+        visited_edges = set()
+        for kode in known_codes:
+            queue = [kode]
+            visited_codes = set()
+            while queue and len(visited_codes) < 100:
+                current = queue.pop()
+                if current in visited_codes:
+                    continue
+                visited_codes.add(current)
+                for edge in by_new.get(current, []):
+                    key = tuple(edge)
+                    if key not in visited_edges:
+                        visited_edges.add(key)
+                        history.append(edge)
+                    if edge[0] not in visited_codes:
+                        queue.append(edge[0])
         item = {
             'version': 1,
             'opd': opd,
+            'history': history,
             'master': {'headers': MASTER_COLUMNS, 'rows': master_groups.get(opd, [])},
             'raw': {'headers': RAW_COLUMNS, 'rows': raw_groups.get(opd, [])},
         }
@@ -159,7 +237,7 @@ def publish_detail_snapshots(master, raw):
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(existing['generatedAt'].replace('Z','+00:00'))).total_seconds()
         except (ValueError, TypeError):
             pass
-    unchanged = existing and existing.get('opds') == mapping
+    unchanged = existing and existing.get('detailSource') == 'D_REALISASI_MAP' and existing.get('opds') == mapping
     if unchanged and age < 6 * 3600 and all((DETAIL_DIR / name).exists() for name in rendered):
         print('  Detail per OPD masih sama; tidak perlu commit.', flush=True)
         return
@@ -171,7 +249,7 @@ def publish_detail_snapshots(master, raw):
     for old in DETAIL_DIR.glob('*.json'):
         if old.name != 'index.json' and old.name not in rendered:
             old.unlink()
-    manifest = {'version': 1, 'generatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'), 'opds': mapping}
+    manifest = {'version': 1, 'detailSource': 'D_REALISASI_MAP', 'generatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'), 'opds': mapping}
     write_if_changed(manifest_file, json.dumps(manifest, ensure_ascii=False, separators=(',', ':')))
     print(f'  Detail cepat: {len(mapping)} OPD, {changed_count} file diperbarui', flush=True)
 
@@ -211,7 +289,15 @@ def main():
                 if code in codes: toko_map[code] = row[opd_idx].strip()
             print(f'  MASTER lookup ringkas: {len(toko_map)} kode RUP ditemukan', flush=True)
         try:
-            publish_detail_snapshots(master, raw)
+            # Detail memakai dataset yang SAMA dengan Monitoring Realisasi.
+            # RAW_REALISASI tetap untuk perhitungan indikator PL/Penunjukan,
+            # jangan mencampurkan sumber itu dengan tampilan detail.
+            mapped = fetch_one(MONITORING_DATA_ID, 'D_REALISASI_MAP', 'A1:P14000', 'Kode RUP')
+            detail_raw = normalize_monitoring_map_for_detail(mapped)
+            if len(detail_raw['rows']) < 1000:
+                raise ValueError('D_REALISASI_MAP incomplete: fewer than 1,000 records; keep existing detail snapshot.')
+            history_edges = load_history_edges()
+            publish_detail_snapshots(master, detail_raw, history_edges)
         except Exception as error:
             # Keep last known good per-OPD snapshots. The browser falls back
             # to live Sheets if the old index is too stale.
