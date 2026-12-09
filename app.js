@@ -262,6 +262,9 @@ let dashboardMonitoringEnginePromise = null;
 let dashboardMonitoringRows = null;
 let dashboardMonitoringRowsPromise = null;
 
+let dashboardLastManualRefreshAt = 0;
+let dashboardSnapshotUiPending = false;
+let dashboardSnapshotApplyToken = 0;
 let dashboardBootOverlayEl = null;
 let dashboardBootProgressTimer = null;
 
@@ -1287,6 +1290,17 @@ function ensureWarningModalStyle() {
 function closeWarningModal() {
   const overlay = document.getElementById('warningModalOverlay');
   if (overlay) overlay.remove();
+  // Tampilan dashboard ditunda saat dialog terbuka, lalu diperbarui ketika ditutup.
+  if (overlay && dashboardSnapshotUiPending) {
+    requestAnimationFrame(() => {
+      if (!document.getElementById('warningModalOverlay') && activePageKey === 'dashboard' && DASHBOARD_STATE.data) {
+        dashboardSnapshotUiPending = false;
+        renderDashboardReady(DASHBOARD_STATE.data);
+        bindDashboardEvents();
+        initScrollAnimation();
+      }
+    });
+  }
 }
 
 
@@ -1857,6 +1871,8 @@ async function prefetchItkp74Rekap(force = false) {
 }
 
 async function renderDashboard(force = false) {
+  // Snapshot otomatis tidak boleh menimpa data Refresh manual yang lebih baru.
+  if (force) dashboardLastManualRefreshAt = Date.now();
   const renderToken = ++dashboardRenderToken;
   const firstBoot = !dashboardBootShownThisSession;
   if (firstBoot) {
@@ -1919,6 +1935,47 @@ async function renderDashboard(force = false) {
     if (firstBoot) hideDashboardBootLoading(false);
   }
 }
+
+// Auto-update hanya membaca snapshot baru yang sudah terbit, tidak mengulang
+// loading depan, tidak memanggil Google Sheets, dan tidak mengganggu menu lain.
+window.addEventListener('sippbj:dashboard-snapshot-updated', async (event) => {
+  const publishedAt = Date.parse(event.detail?.generatedAt || '');
+  if (!Number.isFinite(publishedAt) || publishedAt < dashboardLastManualRefreshAt ||
+      !DASHBOARD_STATE.data || DASHBOARD_STATE.loading) return;
+  const generation = dashboardLoadGeneration;
+  const token = ++dashboardSnapshotApplyToken;
+  try {
+    const [itkp, perencanaan, realisasi] = await Promise.all([
+      fetchSheetRows(DASHBOARD_SHEETS.itkp),
+      fetchSheetRows(DASHBOARD_SHEETS.perencanaan),
+      fetchSheetRows(DASHBOARD_SHEETS.realisasi)
+    ]);
+    if (generation !== dashboardLoadGeneration || token !== dashboardSnapshotApplyToken ||
+        dashboardLastManualRefreshAt > publishedAt || DASHBOARD_STATE.loading || !DASHBOARD_STATE.data) return;
+    const previous = DASHBOARD_STATE.data;
+    const next = analyzeDashboardData({
+      itkp, perencanaan, realisasi,
+      monitoringRows: dashboardMonitoringRows || previous.monitoringAllRows || []
+    });
+    next.monitoringPending = previous.monitoringPending;
+    next.monitoringError = previous.monitoringError;
+    DASHBOARD_STATE.data = next;
+    DASHBOARD_STATE.error = null;
+    DASHBOARD_STATE.loadedAt = new Date(publishedAt);
+    if (activePageKey !== 'dashboard') return;
+    if (document.getElementById('warningModalOverlay')) {
+      dashboardSnapshotUiPending = true;
+      return;
+    }
+    const scrollTop = contentArea.scrollTop;
+    renderDashboardReady(next);
+    bindDashboardEvents();
+    initScrollAnimation();
+    contentArea.scrollTop = scrollTop;
+  } catch (error) {
+    console.warn('Pembaruan otomatis Dashboard belum berhasil:', error);
+  }
+});
 
 function renderDashboardReady(data) {
   const lastUpdate = DASHBOARD_STATE.loadedAt
