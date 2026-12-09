@@ -738,11 +738,11 @@
 }
 
 
-/* ORBITA adalah aktivitas pemilihan di luar sistem transaksi.
-   Tidak menggantikan badge Status dan nominal realisasi. */
+/* Satu label status ORBITA hanya bila sumber transaksi belum berproses.
+   Status dasar dan nilai realisasi tetap mengikuti sumber DASH. */
 .orbita-monitor-tag {
   display: inline-block;
-  margin-top: 5px;
+  margin-top: 0;
   padding: 3px 7px;
   border: 1px solid #bcdfe3;
   border-radius: 6px;
