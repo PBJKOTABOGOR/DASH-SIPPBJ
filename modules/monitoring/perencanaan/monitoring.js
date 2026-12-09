@@ -34,6 +34,42 @@
     let filterApplyToken = 0;
     let searchDebounceTimer = null;
 
+    // Proses ORBITA ditampilkan sebagai keterangan, bukan pengganti status realisasi.
+    // Modul ini tetap dapat berjalan jika API ORBITA sedang tidak tersedia.
+    let orbitaBridgeStartedV2909 = false;
+    function applyOrbitaOverlayV2909(rows) {
+      const bridge = window.SippbjOrbitaMonitoring;
+      return bridge && typeof bridge.apply === 'function' ? bridge.apply(rows) : rows;
+    }
+    function loadOrbitaOverlayV2909() {
+      if (orbitaBridgeStartedV2909 || dashboardOnly || moduleDestroyed) return;
+      orbitaBridgeStartedV2909 = true;
+      const activate = () => {
+        const bridge = window.SippbjOrbitaMonitoring;
+        if (!bridge || moduleDestroyed) return;
+        void bridge.load().then(ready => {
+          if (!ready || moduleDestroyed) return;
+          allRows = applyOrbitaOverlayV2909(allRows);
+          // Tidak memuat ulang Sheet; semua filter memakai data yang sudah ada.
+          runMonitoring();
+        }).catch(e => console.warn('Status ORBITA belum tersedia:', e));
+      };
+      if (window.SippbjOrbitaMonitoring) { activate(); return; }
+      const existing = document.querySelector('script[data-orbita-monitoring-bridge]');
+      if (existing) {
+        existing.addEventListener('load', activate, {once: true});
+        return;
+      }
+      const script = document.createElement('script');
+      script.dataset.orbitaMonitoringBridge = 'true';
+      script.src = 'modules/monitoring/perencanaan/monitoring-orbita.js?v=2909';
+      script.async = true;
+      script.addEventListener('load', activate, {once: true});
+      script.addEventListener('error', () => console.warn('Penghubung ORBITA tidak tersedia.'), {once: true});
+      document.head.appendChild(script);
+    }
+
+
     const cleanupListeners = [];
 
     function qs(id) {
@@ -1247,6 +1283,7 @@
 
         return {
           kode_rup: kodeRup,
+          tahun_anggaran: String(r.tahun_anggaran || '').trim(),
           kode_rup_realisasi: historyMatch.status === 'Perlu Verifikasi' ? historyMatch.candidates.join(', ') : (recallPaket > 0 ? realSourceKode : '-'),
           kecocokan_rup: historyMatch.status === 'Sesuai' && recallPaket === 0 ? 'Belum Ada Realisasi' : historyMatch.status,
           riwayat_kode_rup: historyMatch.path.join(' → '),
@@ -1416,7 +1453,7 @@
           <td class="right">${formatMoney(row.nilai_kontrak)}</td>
           <td class="right">${formatMoney(row.realisasi_keuangan)}</td>
           <td class="right">${formatPercent(row.persentase)}</td>
-          <td>${buildStatusBadge(row.status)}</td>
+          <td>${buildStatusBadge(row.status)}${row.orbita_label ? `<div class="orbita-monitor-tag">ORBITA · ${escapeHtml(row.orbita_label)}</div>` : ''}</td>
           <td>${buildProgresBadge(row.progres)}</td>
           <td>${buildJadwalBadge(row.posisi_jadwal)}</td>
           <td>${warningCell(row.warning)}</td>
@@ -1726,7 +1763,7 @@
       setText('detailMetode', row.metode);
       setText('detailJenis', row.jenis);
       setText('detailWaktu', row.waktu_pemilihan_label);
-      setText('detailStatus', row.status);
+      setText('detailStatus', row.status + (row.orbita_label ? ' | ORBITA: ' + row.orbita_label : ''));
       setText('detailProgres', row.progres);
       setText('detailPosisiJadwal', row.posisi_jadwal);
       setText('detailPaguVsRealisasi', `${formatMoney(row.pagu)} / ${formatMoney(row.nilai_kontrak)} / ${formatMoney(row.realisasi_keuangan)} (${formatPercent(row.persentase)})`);
@@ -1933,12 +1970,14 @@
           fetchHistoryRup()
         ]);
         if (moduleDestroyed) return;
-        allRows = buildMonitoringData(perencanaanRows, realisasiRows, pembayaranRows, tokoDaringRows, historyRows);
+        allRows = applyOrbitaOverlayV2909(buildMonitoringData(perencanaanRows, realisasiRows, pembayaranRows, tokoDaringRows, historyRows));
         renderHistorySource();
         buildFilterOptions(allRows);
         updateSortLabels();
         runMonitoring();
         hideMonitoringLoader();
+        // Tidak menghambat loading utama; 1 request JSONP baca-saja setelah tabel tampil.
+        loadOrbitaOverlayV2909();
 
         if (historyFromSnapshot) {
           // Tidak mengambil ulang Perencanaan, Realisasi, BAST, atau Toko Daring.
@@ -1946,7 +1985,7 @@
           void fetchLiveHistoryRup().then(liveRows => {
             if (moduleDestroyed) return;
             if (liveRows && historyFingerprint(liveRows) !== historyFingerprint(historyRows)) {
-              allRows = buildMonitoringData(perencanaanRows, realisasiRows, pembayaranRows, tokoDaringRows, liveRows);
+              allRows = applyOrbitaOverlayV2909(buildMonitoringData(perencanaanRows, realisasiRows, pembayaranRows, tokoDaringRows, liveRows));
               runMonitoring();
             }
             renderHistorySource();

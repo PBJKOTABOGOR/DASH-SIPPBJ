@@ -736,3 +736,20 @@
   .monitoring-module .monitoring-filter-rup{grid-column:span 1;}
   .monitoring-module .monitoring-filter-info{align-items:flex-start;flex-direction:column;}
 }
+
+
+/* ORBITA adalah aktivitas pemilihan di luar sistem transaksi.
+   Tidak menggantikan badge Status dan nominal realisasi. */
+.orbita-monitor-tag {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 3px 7px;
+  border: 1px solid #bcdfe3;
+  border-radius: 6px;
+  background: #e9f6f5;
+  color: #176168;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 700;
+  white-space: normal;
+}
