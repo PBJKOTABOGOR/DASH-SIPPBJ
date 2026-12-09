@@ -1453,7 +1453,7 @@
           <td class="right">${formatMoney(row.nilai_kontrak)}</td>
           <td class="right">${formatMoney(row.realisasi_keuangan)}</td>
           <td class="right">${formatPercent(row.persentase)}</td>
-          <td>${buildStatusBadge(row.status)}${row.orbita_label ? `<div class="orbita-monitor-tag">ORBITA · ${escapeHtml(row.orbita_label)}</div>` : ''}</td>
+          <td>${row.orbita_label ? `<span class="badge orbita-monitor-tag">ORBITA - ${escapeHtml(row.orbita_label)}</span>` : buildStatusBadge(row.status)}</td>
           <td>${buildProgresBadge(row.progres)}</td>
           <td>${buildJadwalBadge(row.posisi_jadwal)}</td>
           <td>${warningCell(row.warning)}</td>
@@ -1763,7 +1763,7 @@
       setText('detailMetode', row.metode);
       setText('detailJenis', row.jenis);
       setText('detailWaktu', row.waktu_pemilihan_label);
-      setText('detailStatus', row.status + (row.orbita_label ? ' | ORBITA: ' + row.orbita_label : ''));
+      setText('detailStatus', row.orbita_label ? 'ORBITA - ' + row.orbita_label : row.status);
       setText('detailProgres', row.progres);
       setText('detailPosisiJadwal', row.posisi_jadwal);
       setText('detailPaguVsRealisasi', `${formatMoney(row.pagu)} / ${formatMoney(row.nilai_kontrak)} / ${formatMoney(row.realisasi_keuangan)} (${formatPercent(row.persentase)})`);
@@ -1876,7 +1876,7 @@
         'Nilai Kontrak (Rp)': Number(row.nilai_kontrak || 0),
         'Realisasi Keuangan (Rp)': Number(row.realisasi_keuangan || 0),
         'Realisasi (%)': Number(row.persentase || 0),
-        'Status Paket': row.status,
+        'Status Paket': row.orbita_label ? 'ORBITA - ' + row.orbita_label : row.status,
         'Kesesuaian Kode RUP': row.kecocokan_rup,
         'Kode RUP Realisasi': row.kecocokan_rup === 'Belum Ada Realisasi' ? '-' : (row.kode_rup_realisasi || row.kode_rup),
         'Tindak Lanjut': shortExportAction(row)
