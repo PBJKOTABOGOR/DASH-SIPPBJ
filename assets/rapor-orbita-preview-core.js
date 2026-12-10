@@ -49,6 +49,7 @@
     const opts = options || {};
     const opd = txt(opts.opd), tahun = txt(opts.tahun);
     const bulan = txt(opts.bulan), checkedAt = opts.checkedAt || new Date().toISOString();
+    const orbitaAvailable = opts.orbitaAvailable !== false;
     if (!opd || !/^20\d{2}$/.test(tahun)) throw new Error('OPD dan tahun anggaran wajib valid.');
     const matched = (Array.isArray(inputRows) ? inputRows : [])
       .map(normalizeRow)
@@ -87,15 +88,15 @@
         ' paket RUP: ' + counts.berjalan + ' berjalan, ' + counts.selesai +
         ' selesai, ' + counts.selesai_pemilihan + ' selesai proses pemilihan, ' +
         counts.orbita + ' sedang diproses melalui ORBITA tetapi transaksi belum tercatat, dan ' +
-        counts.belum_tercatat + ' belum ditemukan transaksi ataupun status proses ORBITA yang aktif.',
-      'Status ORBITA menunjukkan tahapan pemilihan, bukan realisasi keuangan. Paket yang telah masuk ORBITA tidak disarankan untuk diajukan ulang.'
+        counts.belum_tercatat + (orbitaAvailable ? ' belum ditemukan transaksi ataupun status proses ORBITA yang aktif.' : ' belum ditemukan transaksi; status ORBITA belum dapat diverifikasi.'),
+      orbitaAvailable ? 'Status ORBITA menunjukkan tahapan pemilihan, bukan realisasi keuangan. Paket yang telah masuk ORBITA tidak disarankan untuk diajukan ulang.' : 'Status ORBITA gagal diambil. Jumlah paket tanpa transaksi bukan bukti seluruhnya belum berproses. Periksa Monitoring Realisasi kembali sebelum menentukan tindak lanjut.'
     ];
     if (counts.perlu_cek_rup) lines.push('Terdapat ' + counts.perlu_cek_rup +
       ' paket yang perlu pemeriksaan kecocokan/riwayat Kode RUP agar realisasi tidak terhitung ganda.');
     if (counts.melebihi_pagu) lines.push('Terdapat ' + counts.melebihi_pagu +
       ' paket dengan indikasi nilai kontrak melebihi pagu; perlu verifikasi transaksi dan perubahan RUP.');
     if (counts.ep200_belum) lines.push('Terdapat ' + counts.ep200_belum +
-      ' paket e-Purchasing di atas Rp200 juta yang belum ditemukan realisasi maupun proses aktif ORBITA. PPK perlu memeriksa kebutuhan, status pemilihan, dan kewenangan proses sebelum mengajukan permohonan.');
+      (orbitaAvailable ? ' paket e-Purchasing di atas Rp200 juta yang belum ditemukan realisasi maupun proses aktif ORBITA. PPK perlu memeriksa kebutuhan, status pemilihan, dan kewenangan proses sebelum mengajukan permohonan.' : ' paket e-Purchasing di atas Rp200 juta tanpa transaksi yang ditemukan. Status ORBITA belum dapat diverifikasi; PPK perlu memeriksa proses sebelum ada arahan permohonan baru.'));
     if (counts.ep200_orbita) lines.push('Terdapat ' + counts.ep200_orbita +
       ' paket e-Purchasing di atas Rp200 juta yang sudah dalam proses ORBITA. Pantau tahapannya bersama Pokja/PPK; jangan dikategorikan sebagai paket belum diproses.');
     for (const r of priorities) {
@@ -122,7 +123,7 @@
       '. Data Rapor yang sudah disimpan dan perbandingan bulan sebelumnya tidak ditimpa.');
     return {schema:'SIPPBJ_RAPOR_MONITOR_V1', opds:[opd], tahun,
       bulan, checked_at:checkedAt, sumber:'Monitoring Realisasi SIPPBJ + ORBITA',
-      bersifat_historis:false, counts, items:priorities, text:lines.join('\n')};
+      bersifat_historis:false, orbita_ready:orbitaAvailable, counts, items:priorities, text:lines.join('\n')};
   }
   const api = {summarize, classify, normalizeRow, normalize:id};
   root.SippbjRaporMonitoringCore = api;
