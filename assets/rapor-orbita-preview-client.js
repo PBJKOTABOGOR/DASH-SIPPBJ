@@ -27,7 +27,7 @@
       const timer = root.setTimeout(() => {
         pending.delete(requestId);
         reject(new Error('Monitoring belum merespons. Coba ulangi Preview.'));
-      }, 45000);
+      }, 20000);
       pending.set(requestId, {resolve, reject, timer});
       root.parent.postMessage({type:REQUEST, requestId, opd, tahun, bulan}, PARENT);
     });
