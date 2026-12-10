@@ -174,7 +174,8 @@ const APP_ROUTES = {
     subtitle: 'Form internal pegawai untuk input dan upload dokumen Rapor PBJ.',
     type: 'iframe',
     url: 'https://script.google.com/macros/s/AKfycbx7r228pPRdeO6egj_6bDsJu0-V4TY64XiQOG0sZCjhTLexaUV-oqk3PJCKpc3oSsIbTA/exec?embed=1',
-    fullPage: true
+    fullPage: true,
+    persistIframe: true
   },
 
   'rapor-pbj-qc-internal': {
@@ -2773,7 +2774,70 @@ function renderQuickCard(icon, bg, title, text, route, externalUrl = '') {
   `;
 }
 
+// Pertahankan iframe Input Rapor dalam DOM selama panel internal masih aktif.
+// Ini mencegah bootstrap Google Apps Script berulang saat pengguna pindah menu.
+let raporInputKeepAliveHost = null;
+function getRaporInputKeepAliveHost() {
+  if (raporInputKeepAliveHost?.isConnected) return raporInputKeepAliveHost;
+  const host = document.createElement('main');
+  host.id = 'raporInputKeepAliveHost';
+  host.className = 'content-area iframe-fullpage-mode';
+  host.hidden = true;
+  contentArea.insertAdjacentElement('afterend', host);
+  raporInputKeepAliveHost = host;
+  return host;
+}
+function hideRaporInputKeepAliveHost() {
+  if (raporInputKeepAliveHost?.isConnected) raporInputKeepAliveHost.hidden = true;
+  contentArea.hidden = false;
+}
+function clearRaporInputKeepAliveHost() {
+  hideRaporInputKeepAliveHost();
+  if (raporInputKeepAliveHost) {
+    raporInputKeepAliveHost.remove();
+    raporInputKeepAliveHost = null;
+  }
+}
+function renderPersistentRaporInput(page) {
+  const host = getRaporInputKeepAliveHost();
+  if (!host.querySelector('iframe')) {
+    const section = document.createElement('section');
+    section.className = 'embed-card embed-card--fullpage';
+    const wrap = document.createElement('div');
+    wrap.className = 'embed-frame-wrap embed-frame-wrap--fullpage';
+    const frame = document.createElement('iframe');
+    frame.className = 'embed-frame embed-frame--fullpage';
+    frame.title = 'Input Rapor PBJ';
+    frame.src = page.url;
+    frame.loading = 'eager';
+    frame.referrerPolicy = 'no-referrer-when-downgrade';
+    frame.allowFullscreen = true;
+    frame.style.height = '1600px';
+    wrap.style.height = '1600px';
+    wrap.appendChild(frame);
+    section.appendChild(wrap);
+    host.appendChild(section);
+    frame.addEventListener('load', () => {
+      // Cross-origin Apps Script umumnya tidak mengizinkan pembacaan tinggi.
+      // Gunakan ukuran aman yang sama dengan embed existing.
+      try {
+        const doc = frame.contentDocument || frame.contentWindow?.document;
+        if (!doc?.body || !doc.documentElement) return;
+        const h = Math.max(doc.body.scrollHeight || 0, doc.documentElement.scrollHeight || 0, 1200);
+        frame.style.height = h + 'px';
+        wrap.style.height = h + 'px';
+      } catch (_) {}
+    });
+  }
+  contentArea.hidden = true;
+  host.hidden = false;
+}
+
 function renderIframePage(page) {
+  if (page?.persistIframe) {
+    renderPersistentRaporInput(page);
+    return;
+  }
   const isFullPage = !!(page && page.fullPage);
   const useHideHeader = !!(page && (page.hideHeader || page.fullPage));
 
@@ -3275,6 +3339,7 @@ async function loadPage(key, options = {}) {
     key = 'itkp74-ringkasan';
   }
   const page = APP_ROUTES[key] || APP_ROUTES.dashboard;
+  if (!page.persistIframe) hideRaporInputKeepAliveHost();
   const requestedRaporId = key === 'rapor-pbj' ? String(options.raporId || '') : '';
   if (key !== 'dashboard') {
     dashboardRenderToken++;
@@ -3395,10 +3460,13 @@ function unlockInternalMenu() {
 }
 
 function lockInternalMenu() {
+  clearRaporInputKeepAliveHost();
   sessionStorage.removeItem(SECRET_SESSION_KEY);
   setInternalMenuVisible(false);
   setItkp74ControlVisible(false);
-  if (activePageKey === 'itkp74-kontrol' || activePageKey === 'admin-toko-daring') {
+  if (activePageKey === 'rapor-pbj-input-internal' || activePageKey === 'rapor-pbj-qc-internal') {
+    window.setTimeout(() => loadPage('dashboard'), 0);
+  } else if (activePageKey === 'itkp74-kontrol' || activePageKey === 'admin-toko-daring') {
     window.setTimeout(() => loadPage('itkp74-ringkasan'), 0);
   }
   showSecretToast('Mode admin dinonaktifkan');
