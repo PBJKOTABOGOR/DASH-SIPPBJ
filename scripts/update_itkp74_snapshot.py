@@ -160,7 +160,29 @@ def load_history_edges():
         return []
 
 
-def publish_detail_snapshots(master, raw, history_edges=()):
+def schedule_by_opd(schedule_data):
+    """Per-OPD schedule metadata for Rapor Preview. No changes to master/raw rows."""
+    header = schedule_data['headers']
+    needed = ('Nama Satuan Kerja', 'Kode RUP', 'Tahun Anggaran', 'Waktu Pemilihan')
+    if any(field not in header for field in needed):
+        raise ValueError('D_PERENCANAAN_MONITORING has incomplete schedule columns')
+    cols = {field: header.index(field) for field in needed}
+    result = {}
+    for row in schedule_data['rows']:
+        def v(field):
+            index = cols[field]
+            return row[index].strip() if len(row)>index else ''
+        opd, code, year, schedule = (v(field) for field in needed)
+        if not opd or not code or year != '2026' or not schedule:
+            continue
+        code = code.removesuffix('.0')
+        result.setdefault(opd, {})[code] = schedule
+    if len(result) < 60:
+        raise ValueError('Schedule mapping incomplete; keeping last good detail snapshot')
+    return result
+
+
+def publish_detail_snapshots(master, raw, history_edges=(), schedules=None):
     """Prepare tiny per-OPD files, never expose an entire 12k-row dataset to visitors.
 
     All input data must be fetched and validated before touching published files.
@@ -222,6 +244,7 @@ def publish_detail_snapshots(master, raw, history_edges=()):
             'version': 1,
             'opd': opd,
             'history': history,
+            'schedule': (schedules or {}).get(opd, {}),
             'master': {'headers': MASTER_COLUMNS, 'rows': master_groups.get(opd, [])},
             'raw': {'headers': RAW_COLUMNS, 'rows': raw_groups.get(opd, [])},
         }
@@ -297,7 +320,10 @@ def main():
             if len(detail_raw['rows']) < 1000:
                 raise ValueError('D_REALISASI_MAP incomplete: fewer than 1,000 records; keep existing detail snapshot.')
             history_edges = load_history_edges()
-            publish_detail_snapshots(master, detail_raw, history_edges)
+            schedule_source = fetch_one(MONITORING_DATA_ID, 'D_PERENCANAAN_MONITORING',
+                                        'A1:L14000', 'Kode RUP')
+            schedules = schedule_by_opd(schedule_source)
+            publish_detail_snapshots(master, detail_raw, history_edges, schedules)
         except Exception as error:
             # Keep last known good per-OPD snapshots. The browser falls back
             # to live Sheets if the old index is too stale.

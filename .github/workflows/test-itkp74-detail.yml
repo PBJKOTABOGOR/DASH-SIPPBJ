@@ -5,6 +5,7 @@ on:
       - 'modules/monitoring/itkp-kepka74/itkp-kepka74.js'
       - 'scripts/update_itkp74_snapshot.py'
       - 'tests/test_itkp74_detail_sync.py'
+      - 'tests/test_itkp74_schedule_snapshot.py'
       - '.github/workflows/test-itkp74-detail.yml'
 
 permissions:
@@ -20,6 +21,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Uji pemetaan RUP dan riwayat
-        run: python -m unittest discover -s tests -p 'test_itkp74_detail_sync.py' -v
+        run: python -m unittest discover -s tests -p 'test_itkp74_*.py' -v
       - name: Validasi JavaScript ITKP
         run: node --check modules/monitoring/itkp-kepka74/itkp-kepka74.js
