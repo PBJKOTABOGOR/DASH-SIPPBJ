@@ -125,7 +125,13 @@
       '. Data Rapor yang sudah disimpan dan perbandingan bulan sebelumnya tidak ditimpa.');
     return {schema:'SIPPBJ_RAPOR_MONITOR_V1', opds:[opd], tahun,
       bulan, checked_at:checkedAt, sumber:'Monitoring Realisasi SIPPBJ + ORBITA',
-      bersifat_historis:false, orbita_ready:orbitaAvailable, counts, items:priorities, text:lines.join('\n')};
+      bersifat_historis:false, orbita_ready:orbitaAvailable, counts, items:priorities,
+      // Status ringkas seluruh RUP untuk mencocokkan temuan Preview Rapor historis.
+      statuses:items.slice(0,4000).map(row=>({kode_rup:row.kode_rup,monitoring_state:row.monitoring_state,
+        orbita_label:row.orbita_label,orbita_request_id:row.orbita_request_id,
+        kecocokan_rup:row.kecocokan_rup,nilai_kontrak:row.nilai_kontrak,
+        realisasi_keuangan:row.realisasi_keuangan})),
+      text:lines.join('\n')};
   }
   const api = {summarize, classify, normalizeRow, normalize:id};
   root.SippbjRaporMonitoringCore = api;
