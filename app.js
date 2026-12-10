@@ -3500,9 +3500,20 @@ function currentRaporInternalFrame() {
 }
 function trustedRaporMessage(event) {
   const frame = currentRaporInternalFrame();
-  return Boolean(frame && frame.contentWindow === event.source &&
-    window.__sippbjIsAdmin?.() &&
-    /^https:\/\/(?:script\.google\.com|[a-z0-9-]+\.googleusercontent\.com)$/i.test(event.origin));
+  if (!frame || !window.__sippbjIsAdmin?.() ||
+      !/^https:\/\/(?:script\.google\.com|[a-z0-9-]+\.googleusercontent\.com)$/i.test(event.origin)) return false;
+  // HtmlService kadang memakai iframe Google tambahan di dalam iframe SIPPBJ.
+  // Validasi rantai window.parent, bukan menerima sembarang pesan Google.
+  let source = event.source;
+  for (let depth = 0; depth < 5 && source; depth++) {
+    if (source === frame.contentWindow) return true;
+    try {
+      const parent = source.parent;
+      if (!parent || parent === source) break;
+      source = parent;
+    } catch (_) { return false; }
+  }
+  return false;
 }
 window.addEventListener('message', async event => {
   if (!trustedRaporMessage(event)) return;
