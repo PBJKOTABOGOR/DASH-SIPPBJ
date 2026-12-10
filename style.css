@@ -3953,3 +3953,15 @@ textarea{
   background:linear-gradient(135deg,rgba(37,99,235,.13),rgba(47,154,143,.11));
 }
 .nav-group[data-group="itkp74"].active-group > .nav-toggle{border-color:transparent}
+
+
+/* Input Rapor PBJ: satu iframe yang tetap hidup saat berpindah menu.
+   Hidden panels must not leave two content columns visible. */
+#contentArea[hidden],
+#raporInputKeepAliveHost[hidden]{
+  display:none !important;
+}
+#raporInputKeepAliveHost{
+  min-width:0;
+  flex:1 1 auto;
+}
