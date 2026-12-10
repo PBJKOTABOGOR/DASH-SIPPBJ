@@ -55,6 +55,7 @@
     const matched = (Array.isArray(inputRows) ? inputRows : [])
       .map(normalizeRow)
       .filter(row => id(row.satuan_kerja) === id(opd) && row.tahun_anggaran === tahun);
+    if (!matched.length) throw new Error('Tidak ada data Monitoring untuk OPD dan tahun ini. Periksa penulisan OPD, tahun anggaran, serta sumber monitoring.');
     const counts = {
       total: matched.length, orbita:0, belum_tercatat:0, berjalan:0, selesai:0,
       selesai_pemilihan:0, melebihi_pagu:0, perlu_cek_rup:0,
