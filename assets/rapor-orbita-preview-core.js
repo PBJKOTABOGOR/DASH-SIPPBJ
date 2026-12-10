@@ -35,6 +35,7 @@
       realisasi_keuangan: money(r.realisasi_keuangan),
       recall_paket: money(r.recall_paket),
       status: txt(r.status),
+      progres: txt(r.progres),
       posisi_jadwal: txt(r.posisi_jadwal),
       waktu_pemilihan: txt(r.waktu_pemilihan_label),
       warning: txt(r.warning),
@@ -63,7 +64,7 @@
       const state = classify(row);
       counts[state]++;
       const issueRup = ['Perlu Penyesuaian','Perlu Verifikasi'].includes(row.kecocokan_rup);
-      const overPagu = txt(row.status) === 'Melebihi Pagu' ||
+      const overPagu = row.progres === 'Melebihi Pagu' ||
         (row.pagu > 0 && row.nilai_kontrak > row.pagu + 1);
       if (issueRup) counts.perlu_cek_rup++;
       if (overPagu) counts.melebihi_pagu++;
