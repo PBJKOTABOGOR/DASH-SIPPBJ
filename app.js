@@ -3451,6 +3451,89 @@ function setItkp74ControlVisible(isVisible) {
   closeFlyout();
 }
 
+
+// Preview Analisa pada Form Rapor (Google Apps Script) membaca mesin Monitoring
+// yang sama dengan Dashboard dan status pemilihan ORBITA. Pertukaran data hanya
+// diizinkan dari iframe Rapor internal yang sedang aktif, tidak dipublikasikan
+// menjadi endpoint JSON untuk umum.
+let raporMonitoringLastLoaded = 0;
+let raporMonitoringInFlight = null;
+let raporOrbitaBridgePromise = null;
+function ensureRaporOrbitaBridge() {
+  if (window.SippbjOrbitaMonitoring) return Promise.resolve(window.SippbjOrbitaMonitoring);
+  if (raporOrbitaBridgePromise) return raporOrbitaBridgePromise;
+  raporOrbitaBridgePromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = cacheBust('modules/monitoring/perencanaan/monitoring-orbita.js');
+    script.async = true;
+    script.onload = () => resolve(window.SippbjOrbitaMonitoring || null);
+    script.onerror = () => reject(new Error('Penghubung ORBITA belum tersedia'));
+    document.head.appendChild(script);
+  }).catch(err => { raporOrbitaBridgePromise = null; throw err; });
+  return raporOrbitaBridgePromise;
+}
+async function fetchRaporMonitoringContext() {
+  if (raporMonitoringInFlight) return raporMonitoringInFlight;
+  raporMonitoringInFlight = (async () => {
+    const force = Boolean(raporMonitoringLastLoaded && Date.now() - raporMonitoringLastLoaded > 120000);
+    const rows = await getDashboardMonitoringRows(force);
+    raporMonitoringLastLoaded = Date.now();
+    let orbitaReady = false;
+    let resultRows = rows;
+    try {
+      const orbita = await ensureRaporOrbitaBridge();
+      if (orbita) {
+        orbitaReady = await orbita.load();
+        if (orbitaReady) resultRows = orbita.apply(rows);
+      }
+    } catch (err) {
+      console.warn('Preview Rapor: status ORBITA belum tersedia:', err);
+    }
+    return {rows: resultRows, orbitaReady};
+  })().finally(() => { raporMonitoringInFlight = null; });
+  return raporMonitoringInFlight;
+}
+function currentRaporInternalFrame() {
+  if (activePageKey !== 'rapor-pbj-input-internal') return null;
+  return document.querySelector('#raporInputKeepAliveHost iframe') ||
+    document.querySelector('#contentArea iframe');
+}
+function trustedRaporMessage(event) {
+  const frame = currentRaporInternalFrame();
+  return Boolean(frame && frame.contentWindow === event.source &&
+    window.__sippbjIsAdmin?.() &&
+    /^https:\/\/(?:script\.google\.com|[a-z0-9-]+\.googleusercontent\.com)$/i.test(event.origin));
+}
+window.addEventListener('message', async event => {
+  if (!trustedRaporMessage(event)) return;
+  const request = event.data;
+  if (!request || request.type !== 'SIPPBJ_RAPOR_MONITOR_REQUEST_V1') return;
+  const requestId = String(request.requestId || '');
+  if (!/^[a-zA-Z0-9_-]{12,90}$/.test(requestId)) return;
+  const opd = String(request.opd || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const tahun = String(request.tahun || '').trim();
+  const bulan = String(request.bulan || '').trim().slice(0, 30);
+  if (!opd || opd.length > 160 || !/^20\d{2}$/.test(tahun)) return;
+  const reply = payload => {
+    if (!trustedRaporMessage(event)) return; // Jangan kirim saat logout/berpindah.
+    event.source.postMessage({
+      type:'SIPPBJ_RAPOR_MONITOR_RESULT_V1',requestId,...payload
+    }, event.origin);
+  };
+  try {
+    const data = await fetchRaporMonitoringContext();
+    const core = window.SippbjRaporMonitoringCore;
+    if (!core || typeof core.summarize !== 'function') throw new Error('Mesin ringkasan Rapor belum aktif');
+    const summary = core.summarize(data.rows, {
+      opd, tahun, bulan, checkedAt:new Date().toISOString(),
+      orbitaAvailable:data.orbitaReady
+    });
+    reply({ok:true,data:summary,orbitaReady:data.orbitaReady});
+  } catch (error) {
+    reply({ok:false,error:String(error?.message || error).slice(0,200)});
+  }
+});
+
 function unlockInternalMenu() {
   sessionStorage.setItem(SECRET_SESSION_KEY, '1');
   setInternalMenuVisible(true);
