@@ -1,0 +1,25 @@
+name: Test Rapor Preview Monitoring ORBITA
+on:
+  pull_request:
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'assets/rapor-orbita-preview-core.js'
+      - 'assets/rapor-orbita-preview-client.js'
+      - 'tests/test_rapor_orbita_preview.js'
+      - '.github/workflows/test-rapor-orbita-preview.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validasi JavaScript
+        run: |
+          node --check app.js
+          node --check assets/rapor-orbita-preview-core.js
+          node --check assets/rapor-orbita-preview-client.js
+      - name: Uji klasifikasi Monitoring & ORBITA
+        run: node tests/test_rapor_orbita_preview.js
