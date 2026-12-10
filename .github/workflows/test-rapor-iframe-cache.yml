@@ -1,0 +1,23 @@
+name: Test Rapor Iframe Cache
+
+on:
+  pull_request:
+    paths:
+      - 'app.js'
+      - 'style.css'
+      - 'tests/test_rapor_iframe_keepalive.js'
+      - '.github/workflows/test-rapor-iframe-cache.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Periksa sintaks aplikasi
+        run: node --check app.js
+      - name: Uji cache iframe Rapor
+        run: node tests/test_rapor_iframe_keepalive.js
