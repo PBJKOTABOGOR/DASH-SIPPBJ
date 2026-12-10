@@ -10,9 +10,10 @@
   const REQUEST = 'SIPPBJ_RAPOR_MONITOR_REQUEST_V1';
   const RESULT = 'SIPPBJ_RAPOR_MONITOR_RESULT_V1';
   const pending = new Map();
+  const host = root.top && root.top !== root ? root.top : root.parent;
   const id = () => 'rp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 15);
   root.addEventListener('message', ev => {
-    if (ev.origin !== PARENT || ev.source !== root.parent || ev.data?.type !== RESULT) return;
+    if (ev.origin !== PARENT || ev.source !== host || ev.data?.type !== RESULT) return;
     const item = pending.get(ev.data.requestId);
     if (!item) return;
     pending.delete(ev.data.requestId);
@@ -21,7 +22,7 @@
     else item.reject(new Error(ev.data.error || 'Data Monitoring tidak tersedia'));
   });
   function requestMonitoring({opd, tahun, bulan}) {
-    if (root.parent === root) return Promise.reject(new Error('Buka form melalui Panel Internal SIPPBJ.'));
+    if (host === root) return Promise.reject(new Error('Buka form melalui Panel Internal SIPPBJ.'));
     return new Promise((resolve, reject) => {
       const requestId = id();
       const timer = root.setTimeout(() => {
@@ -29,7 +30,7 @@
         reject(new Error('Monitoring belum merespons. Coba ulangi Preview.'));
       }, 20000);
       pending.set(requestId, {resolve, reject, timer});
-      root.parent.postMessage({type:REQUEST, requestId, opd, tahun, bulan}, PARENT);
+      host.postMessage({type:REQUEST, requestId, opd, tahun, bulan}, PARENT);
     });
   }
   function controlById(ids) {
