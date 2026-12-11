@@ -33,18 +33,70 @@ jobs:
         run: python scripts/update_itkp74_snapshot.py
       - name: Siapkan snapshot dashboard ringkas
         run: python scripts/update_dashboard_snapshot.py
-      - name: Publikasikan snapshot bila berubah
+      - name: Publikasikan snapshot tanpa konflik rebase
+        shell: bash
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A assets/data/itkp74-boot.json
-          git add -A assets/data/dashboard-boot.json.gz
-          git add -A assets/data/dashboard-boot-meta.json
+
+          # Amankan hasil generator di luar working tree sebelum sinkronisasi.
+          # Repo runner bersifat sementara; file data Google Sheets tidak diubah.
+          STORE="${RUNNER_TEMP}/sippbj-snapshot-staging"
+          mkdir -p "${STORE}"
+          cp assets/data/itkp74-boot.json "${STORE}/"
+          cp assets/data/dashboard-boot.json.gz "${STORE}/"
+          cp assets/data/dashboard-boot-meta.json "${STORE}/"
           if [ -d assets/data/itkp74-details ]; then
-            git add -A assets/data/itkp74-details/
+            cp -a assets/data/itkp74-details "${STORE}/itkp74-details"
           fi
-          if ! git diff --cached --quiet; then
+
+          # Lindungi dari publikasi hasil generator versi lama jika skrip sumber
+          # berubah di main selama proses ekstraksi data.
+          ITKP_GENERATOR_HASH="$(git hash-object scripts/update_itkp74_snapshot.py)"
+          DASH_GENERATOR_HASH="$(git hash-object scripts/update_dashboard_snapshot.py)"
+
+          # Ambil main terbaru terlebih dulu, lalu pasang snapshot ke atasnya.
+          # Tidak menggunakan git pull --rebase pada 140+ file JSON yang berubah.
+          for ATTEMPT in 1 2 3 4 5; do
+            echo "Percobaan publikasi ${ATTEMPT}/5"
+            git fetch origin "+refs/heads/${GITHUB_REF_NAME}:refs/remotes/origin/${GITHUB_REF_NAME}"
+            git reset --hard "refs/remotes/origin/${GITHUB_REF_NAME}"
+
+            if [ "$(git hash-object scripts/update_itkp74_snapshot.py)" != "${ITKP_GENERATOR_HASH}" ] ||
+               [ "$(git hash-object scripts/update_dashboard_snapshot.py)" != "${DASH_GENERATOR_HASH}" ]; then
+              echo "::warning::Kode generator berubah saat job berjalan; hasil lama tidak dipublikasikan. Workflow dari commit baru akan membuat snapshot lagi."
+              exit 0
+            fi
+
+            cp "${STORE}/itkp74-boot.json" assets/data/itkp74-boot.json
+            cp "${STORE}/dashboard-boot.json.gz" assets/data/dashboard-boot.json.gz
+            cp "${STORE}/dashboard-boot-meta.json" assets/data/dashboard-boot-meta.json
+
+            if [ -d "${STORE}/itkp74-details" ]; then
+              mkdir -p assets/data/itkp74-details
+              rsync -a --delete "${STORE}/itkp74-details/" assets/data/itkp74-details/
+            fi
+
+            git add -A assets/data/itkp74-boot.json assets/data/dashboard-boot.json.gz assets/data/dashboard-boot-meta.json
+            if [ -d "${STORE}/itkp74-details" ]; then
+              git add -A assets/data/itkp74-details/
+            fi
+
+            if git diff --cached --quiet; then
+              echo "Snapshot sama dengan branch terbaru; tidak ada perubahan."
+              exit 0
+            fi
+
             git commit -m "data: refresh ITKP Kepka 74 snapshot [skip ci]"
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-            git push origin "${GITHUB_REF_NAME}"
-          fi
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then
+              echo "Snapshot berhasil dipublikasikan."
+              exit 0
+            fi
+
+            echo "::warning::Ada push bersamaan; mencoba ulang dari branch terbaru."
+            sleep "$((ATTEMPT * 2))"
+          done
+
+          echo "::error::Publikasi snapshot masih bentrok setelah 5 percobaan."
+          exit 1
