@@ -821,6 +821,96 @@
       return semicolonLookup[kode] || '-';
     }
 
+    // Identitas transaksi tidak boleh ditentukan dari Kode Paket saja.
+    // Di D_REALISASI_MAP, Kode Paket yang kembar pernah mengalihkan transaksi
+    // Kelurahan Sukaresmi ke RUP dan Satker Puskesmas Tegal Gundil.
+    // Cocokkan nama paket dengan perencanaan pada TA yang sama, dan pindahkan
+    // hanya bila tepat SATU rencana cocok persis (tidak memakai fuzzy match).
+    // Tidak menulis ke Google Sheet atau mengubah jumlah/nominal transaksi.
+    // MONITORING_IDENTITY_BEGIN
+    function normalizePackageIdentity(value) {
+      return String(value == null ? '' : value)
+        .normalize('NFKC').replace(/\\s+/g, ' ').trim().toLocaleUpperCase('id');
+    }
+
+    function reconcileMappedRealisasi(planRows, realRows) {
+      const byCode = new Map();
+      const byTitle = new Map();
+      (planRows || []).forEach(plan => {
+        const kode = String(plan.kode_rup || '').trim().replace(/\\.0$/, '');
+        const title = normalizePackageIdentity(plan.nama_paket);
+        const year = String(plan.tahun_anggaran || '').trim();
+        const satker = normalizePackageIdentity(plan.nama_satuan_kerja);
+        if (!kode || !title || !year) return;
+        const entry = {
+          kode, title, year, satker,
+          satkerAsli: String(plan.nama_satuan_kerja || '').trim(),
+          metode: normalizePackageIdentity(plan.metode_pengadaan)
+        };
+        if (!byCode.has(kode)) byCode.set(kode, entry);
+        const key = year + '|' + title;
+        if (!byTitle.has(key)) byTitle.set(key, []);
+        if (!byTitle.get(key).some(p => p.kode === kode)) byTitle.get(key).push(entry);
+      });
+
+      const packageNames = new Map();
+      (realRows || []).forEach(row => {
+        const pkg = String(row.kode_paket || '').trim().replace(/\\.0$/, '');
+        if (!pkg) return;
+        if (!packageNames.has(pkg)) packageNames.set(pkg, new Set());
+        packageNames.get(pkg).add(normalizePackageIdentity(row.nama_paket));
+      });
+
+      const corrections = [];
+      const unmatched = [];
+      const rows = [];
+      (realRows || []).forEach(row => {
+        const kode = String(row.kode_rup || '').trim().replace(/\\.0$/, '');
+        const pkg = String(row.kode_paket || '').trim().replace(/\\.0$/, '');
+        const title = normalizePackageIdentity(row.nama_paket);
+        const year = String(row.tahun_anggaran || '').trim();
+        const satker = normalizePackageIdentity(row.nama_satuan_kerja);
+        const mapped = byCode.get(kode);
+        const distinctPackageNames = packageNames.get(pkg)?.size || 0;
+        const hasConflict = Boolean(mapped &&
+          ((satker && mapped.satker && satker !== mapped.satker) ||
+           (distinctPackageNames > 1 && title && title !== mapped.title)));
+
+        if (!hasConflict) {
+          rows.push(row);
+          return;
+        }
+
+        const candidates = (byTitle.get(year + '|' + title) || [])
+          .filter(item => item.metode === normalizePackageIdentity(row.metode_pengadaan));
+        if (candidates.length === 1 && candidates[0].kode !== kode &&
+            candidates[0].satker && candidates[0].satker !== mapped.satker) {
+          const plan = candidates[0];
+          rows.push({
+            ...row,
+            kode_rup: plan.kode,
+            history_kode_rup: plan.kode,
+            nama_satuan_kerja: plan.satkerAsli,
+            koreksi_identitas_rup: kode,
+            koreksi_identitas_satker: String(row.nama_satuan_kerja || '').trim()
+          });
+          corrections.push({pkg, from:kode, to:plan.kode, satker:plan.satkerAsli});
+          return;
+        }
+
+        // Jika Kode Paket kembar tetapi rencana yang cocok tidak tunggal,
+        // jangan masukkan transaksi yang jelas berbeda ke OPD lain.
+        if ((distinctPackageNames > 1 && title !== mapped.title) ||
+            (satker && mapped.satker && satker !== mapped.satker)) {
+          unmatched.push({pkg, kode, title});
+          return;
+        }
+        rows.push(row);
+      });
+      return {rows, corrections, unmatched};
+    }
+    // MONITORING_IDENTITY_END
+
     function groupRealisasi(realRows) {
       const grouped = {};
 
@@ -1154,7 +1244,15 @@
 
     function buildMonitoringData(perencanaanRows, realisasiRows, pembayaranRows, tokoDaringRows, historyRows) {
       const planRows = normalizeRows(perencanaanRows);
-      const realRows = normalizeRows(realisasiRows);
+      const identityCheck = reconcileMappedRealisasi(planRows, normalizeRows(realisasiRows));
+      const realRows = identityCheck.rows;
+      if (identityCheck.corrections.length || identityCheck.unmatched.length) {
+        console.info('Monitoring: pemeriksaan identitas RUP, nama paket, dan Satuan Kerja', {
+          dikoreksi: identityCheck.corrections.length,
+          perluVerifikasi: identityCheck.unmatched.length,
+          contohKoreksi: identityCheck.corrections.slice(0, 5)
+        });
+      }
 
       semicolonHistoryLookup = buildSemicolonHistoryLookup(realRows);
       groupedRealByKode = groupRealisasi(realRows);
