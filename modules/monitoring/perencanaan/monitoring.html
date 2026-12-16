@@ -47,8 +47,12 @@
 
       <div class="grid grid-7">
         <div>
-          <label>Satuan Kerja</label>
-          <select id="filter_satker"><option value="">Semua</option></select>
+          <label for="filter_satker">Satuan Kerja</label>
+          <div class="satker-combobox">
+            <input id="filter_satker" type="search" list="filter_satker_options" placeholder="Semua / ketik nama OPD" autocomplete="off" spellcheck="false" aria-label="Cari atau pilih Satuan Kerja">
+            <datalist id="filter_satker_options"></datalist>
+            <button type="button" id="filter_satker_toggle" class="satker-combobox-toggle" aria-label="Tampilkan daftar Satuan Kerja" title="Pilih Satuan Kerja">⌄</button>
+          </div>
         </div>
         <div>
           <label>Pengadaan</label>
