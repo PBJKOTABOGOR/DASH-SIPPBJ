@@ -33,6 +33,7 @@
     let moduleDestroyed = false;
     let filterApplyToken = 0;
     let searchDebounceTimer = null;
+    let satkerDebounceTimer = null;
 
     // Proses ORBITA ditampilkan sebagai keterangan, bukan pengganti status realisasi.
     // Modul ini tetap dapat berjalan jika API ORBITA sedang tidak tersedia.
@@ -1346,12 +1347,35 @@
       if (oldExists) el.value = oldVal;
     }
 
+    function fillSatkerOptions(rows) {
+      const list = qs('filter_satker_options');
+      if (!list) return;
+      const names = [...new Set(rows.map(r => r.satuan_kerja).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'id'));
+      const fragment = document.createDocumentFragment();
+      names.forEach(name => {
+        const option = document.createElement('option');
+        option.value = name;
+        fragment.appendChild(option);
+      });
+      list.replaceChildren(fragment);
+    }
+
+    function normalizeSatker(value) {
+      return String(value || '').normalize('NFKC').trim().toLocaleLowerCase('id');
+    }
+
     function updateSubKegiatanOptions(preserveValue = true) {
       const satkerEl = qs('filter_satker');
       const subEl = qs('filter_sub_kegiatan');
       if (!subEl) return;
 
-      const satker = satkerEl?.value || '';
+      const entered = normalizeSatker(satkerEl?.value);
+      // Sub Kegiatan hanya bisa dipilih setelah tepat satu OPD dipilih.
+      // Ketikan sebagian nama OPD tetap bisa menyaring tabel.
+      const satker = entered
+        ? (allRows.find(r => normalizeSatker(r.satuan_kerja) === entered)?.satuan_kerja || '')
+        : '';
       const oldVal = preserveValue ? (subEl.value || '') : '';
 
       subEl.innerHTML = '';
@@ -1388,7 +1412,7 @@
     }
 
     function buildFilterOptions(rows) {
-      fillSelect('filter_satker', [...new Set(rows.map(r => r.satuan_kerja).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id')));
+      fillSatkerOptions(rows);
       fillSelect('filter_pengadaan', [...new Set(rows.map(r => r.pengadaan).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id')));
       fillSelect('filter_metode', [...new Set(rows.map(r => r.metode).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id')));
       fillSelect('filter_jenis', [...new Set(rows.map(r => r.jenis).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id')));
@@ -1604,7 +1628,7 @@
     }
 
     function runMonitoring() {
-      const satker = qs('filter_satker')?.value || '';
+      const satker = normalizeSatker(qs('filter_satker')?.value);
       const pengadaan = qs('filter_pengadaan')?.value || '';
       const metode = qs('filter_metode')?.value || '';
       const jenis = qs('filter_jenis')?.value || '';
@@ -1620,7 +1644,7 @@
       currentPage = 1;
 
       filteredRows = allRows.filter(row => {
-        if (satker && row.satuan_kerja !== satker) return false;
+        if (satker && !normalizeSatker(row.satuan_kerja).includes(satker)) return false;
         if (pengadaan && row.pengadaan !== pengadaan) return false;
         if (metode && row.metode !== metode) return false;
         if (jenis && row.jenis !== jenis) return false;
@@ -1661,6 +1685,8 @@
     }
 
     function resetMonitoring() {
+      if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
+      satkerDebounceTimer = null;
       const ids = [
         'filter_satker',
         'filter_pengadaan',
@@ -2005,8 +2031,28 @@
       on(qs('btnExportMonitoring'), 'click', exportMonitoringExcel);
       on(qs('detailModal'), 'click', handleModalBackdrop);
 
-      // Semua dropdown langsung memfilter tanpa perlu menekan tombol Tampilkan.
-      on(qs('filter_satker'), 'change', () => runMonitoringFast(true));
+      // Satuan Kerja: bisa mengetik sebagian nama atau memilih dari datalist.
+      // Filter memakai data di memori; tidak ada fetch Google Sheets tambahan.
+      const satkerInput = qs('filter_satker');
+      const commitSatker = () => {
+        if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
+        satkerDebounceTimer = null;
+        updateSubKegiatanOptions(false);
+        runMonitoring();
+      };
+      on(satkerInput, 'input', () => {
+        if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
+        satkerDebounceTimer = setTimeout(() => {
+          satkerDebounceTimer = null;
+          if (!moduleDestroyed) commitSatker();
+        }, 160);
+      });
+      on(satkerInput, 'change', commitSatker);
+      on(qs('filter_satker_toggle'), 'click', () => {
+        if (!satkerInput) return;
+        satkerInput.focus();
+        try { satkerInput.showPicker?.(); } catch (_) { /* browser fallback: focus */ }
+      });
       [
         'filter_pengadaan',
         'filter_metode',
@@ -2086,6 +2132,7 @@
       moduleDestroyed = true;
       filterApplyToken++;
       if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+      if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
       hideMonitoringLoader();
 
       cleanupListeners.forEach(off => {
