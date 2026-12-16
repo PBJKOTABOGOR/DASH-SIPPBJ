@@ -753,3 +753,44 @@
   font-weight: 700;
   white-space: normal;
 }
+
+
+/* Filter Satuan Kerja: ketik untuk mencari atau buka pilihan OPD. */
+.monitoring-module .satker-combobox {
+  position: relative;
+  min-width: 0;
+}
+.monitoring-module .satker-combobox input {
+  width: 100%;
+  padding-right: 40px;
+  min-width: 0;
+}
+.monitoring-module .satker-combobox-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: #334155;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.monitoring-module .satker-combobox-toggle:hover,
+.monitoring-module .satker-combobox-toggle:focus-visible {
+  background: #edf3fb;
+  box-shadow: none;
+}
+.monitoring-module .satker-combobox input::-webkit-search-cancel-button {
+  margin-right: 5px;
+}
