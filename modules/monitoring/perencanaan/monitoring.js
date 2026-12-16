@@ -871,6 +871,12 @@
         const year = String(row.tahun_anggaran || '').trim();
         const satker = normalizePackageIdentity(row.nama_satuan_kerja);
         const mapped = byCode.get(kode);
+        // Kode yang memang digabung dalam History RUP tidak direlokasi otomatis.
+        // Aturan pembagian gabungan tetap memakai mesin Monitoring sebelumnya.
+        if (/[;|,]/.test(String(row.history_kode_rup || ''))) {
+          rows.push(row);
+          return;
+        }
         const distinctPackageNames = packageNames.get(pkg)?.size || 0;
         const hasConflict = Boolean(mapped &&
           ((satker && mapped.satker && satker !== mapped.satker) ||
