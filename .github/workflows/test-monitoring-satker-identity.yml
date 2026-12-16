@@ -1,0 +1,22 @@
+name: Test Monitoring Package Satker Identity
+
+on:
+  pull_request:
+    paths:
+      - 'modules/monitoring/perencanaan/monitoring.js'
+      - 'tests/test_monitoring_satker_package_identity.js'
+      - '.github/workflows/test-monitoring-satker-identity.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validasi JavaScript Monitoring
+        run: node --check modules/monitoring/perencanaan/monitoring.js
+      - name: Uji Kode Paket kembar lintas Satuan Kerja
+        run: node tests/test_monitoring_satker_package_identity.js
