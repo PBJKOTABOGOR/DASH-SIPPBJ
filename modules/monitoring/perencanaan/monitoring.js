@@ -1108,7 +1108,10 @@
           const documentId = noBast && noBast !== '-' ? 'BAST:' + noBast.toUpperCase()
             : noBap && noBap !== '-' ? 'BAP:' + noBap.toUpperCase()
             : 'TANGGAL:' + tanggal + '|NILAI:' + amount;
-          const uniqueKey = kodePaket + '|' + documentId;
+          // Nomor paket dapat sama antar-Satker; jangan deduplikasi dokumen
+          // berbeda hanya karena Kode Paket atau nomor BAST-nya sama.
+          const uniqueKey = [kodePaket, normalizePackageIdentity(r.nama_satker),
+            String(r.kd_rup || r.kode_rup || '').trim(), documentId].join('|');
           if (seenPayments.has(uniqueKey)) return;
           seenPayments.add(uniqueKey);
 
@@ -1212,14 +1215,31 @@
       const packageIds = [...new Set((detailRows || [])
         .map(item => normalizeKodeValue(item.kode_paket))
         .filter(Boolean))];
+      const validRup = new Set([normalizeKodeValue(kodeRup), normalizeKodeValue(kodeAsal)].filter(Boolean));
       const rows = [];
 
       packageIds.forEach(kodePaket => {
         const group = groupedPaymentsByPackage[kodePaket];
-        if (group && Array.isArray(group.rows)) rows.push(...group.rows);
+        if (!group || !Array.isArray(group.rows)) return;
+        // Kode Paket saja tidak cukup. Jika dipakai beberapa Satker/RUP,
+        // pembayaran harus punya RUP yang sesuai. Baris tanpa RUP hanya
+        // boleh ikut jika NAMA PAKET DAN SATKER sama dengan detail transaksi.
+        const related = (detailRows || []).filter(item => normalizeKodeValue(item.kode_paket) === kodePaket);
+        group.rows.forEach(payment => {
+          const paymentRup = splitHistoryKode(payment.kd_rup);
+          if (paymentRup.length) {
+            if (paymentRup.some(code => validRup.has(code))) rows.push(payment);
+            return;
+          }
+          if (related.some(item =>
+            normalizePackageIdentity(item.nama_paket) === normalizePackageIdentity(payment.nama_paket) &&
+            normalizePackageIdentity(item.satuan_kerja) === normalizePackageIdentity(payment.nama_satker))) {
+            rows.push(payment);
+          }
+        });
       });
 
-      // Fallback berdasarkan Kode RUP hanya bila Kode Paket belum ditemukan.
+      // Fallback RUP hanya bila tidak ada termin cocok dengan paket + RUP.
       if (!rows.length) {
         const fallback = groupedPaymentsByRup[normalizeKodeValue(kodeAsal || kodeRup)];
         if (fallback && Array.isArray(fallback.rows)) rows.push(...fallback.rows);
