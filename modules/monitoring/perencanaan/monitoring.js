@@ -830,14 +830,14 @@
     // MONITORING_IDENTITY_BEGIN
     function normalizePackageIdentity(value) {
       return String(value == null ? '' : value)
-        .normalize('NFKC').replace(/\\s+/g, ' ').trim().toLocaleUpperCase('id');
+        .normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleUpperCase('id');
     }
 
     function reconcileMappedRealisasi(planRows, realRows) {
       const byCode = new Map();
       const byTitle = new Map();
       (planRows || []).forEach(plan => {
-        const kode = String(plan.kode_rup || '').trim().replace(/\\.0$/, '');
+        const kode = String(plan.kode_rup || '').trim().replace(/\.0$/, '');
         const title = normalizePackageIdentity(plan.nama_paket);
         const year = String(plan.tahun_anggaran || '').trim();
         const satker = normalizePackageIdentity(plan.nama_satuan_kerja);
@@ -855,7 +855,7 @@
 
       const packageNames = new Map();
       (realRows || []).forEach(row => {
-        const pkg = String(row.kode_paket || '').trim().replace(/\\.0$/, '');
+        const pkg = String(row.kode_paket || '').trim().replace(/\.0$/, '');
         if (!pkg) return;
         if (!packageNames.has(pkg)) packageNames.set(pkg, new Set());
         packageNames.get(pkg).add(normalizePackageIdentity(row.nama_paket));
@@ -865,8 +865,8 @@
       const unmatched = [];
       const rows = [];
       (realRows || []).forEach(row => {
-        const kode = String(row.kode_rup || '').trim().replace(/\\.0$/, '');
-        const pkg = String(row.kode_paket || '').trim().replace(/\\.0$/, '');
+        const kode = String(row.kode_rup || '').trim().replace(/\.0$/, '');
+        const pkg = String(row.kode_paket || '').trim().replace(/\.0$/, '');
         const title = normalizePackageIdentity(row.nama_paket);
         const year = String(row.tahun_anggaran || '').trim();
         const satker = normalizePackageIdentity(row.nama_satuan_kerja);
