@@ -68,7 +68,7 @@ assert.equal(unchangedHistory.rows[0].kode_rup, '63311765');
 const start = source.indexOf('    function getPaymentRowsForRup(');
 const stop = source.indexOf('    function getFinancialMode(', start);
 assert(start > 0 && stop > start, 'Payment matching function must be present');
-const nCode = v => String(v == null ? '' : v).trim().replace(/\\.0$/, '');
+const nCode = v => String(v == null ? '' : v).trim().replace(/\.0$/, '');
 const split = v => String(v || '').split(/[;|,]+/).map(nCode).filter(Boolean);
 const byPackage = {
   '11123544000': {rows:[
