@@ -79,7 +79,7 @@ const byPackage = {
   ]}
 };
 const paymentFn = new Function('groupedPaymentsByPackage','groupedPaymentsByRup','normalizeKodeValue','splitHistoryKode',
-  helper + '\\n' + source.slice(start, stop) + '; return getPaymentRowsForRup;'
+  helper + '\n' + source.slice(start, stop) + '; return getPaymentRowsForRup;'
 )(byPackage, {}, nCode, split);
 const puskPayment = paymentFn('63311765', [{kode_paket:'11123544000',nama_paket:pkgPusk,satuan_kerja:pusk}], '63311765');
 const sukaPayment = paymentFn('67131681', [{kode_paket:'11123544000',nama_paket:pkgSuka,satuan_kerja:suka}], '67131681');
