@@ -408,6 +408,12 @@
     const num = parseFloat(str); return isNaN(num) ? 0 : num;
   }
   function formatPercentFixed2(value) { return new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2}).format(parsePercentNumber(value)) + '%'; }
+  // Prosentase realisasi = anggaran terealisasi / pagu rencana x 100.
+  // Pagu nol/tidak tersedia tidak memiliki pembagi yang valid; tampilkan '-'.
+  function formatProsentaseRealisasi(realisasi, paguRencana) {
+    const pagu = parseMoney(paguRencana);
+    return pagu > 0 ? formatPercentFixed2((parseMoney(realisasi) / pagu) * 100) : '-';
+  }
   function monthLabel(bulan) { return MONTH_MAP_UPPER[String(bulan)] || String(bulan || '-'); }
 
   function extractDriveFileId(url) {
@@ -482,7 +488,7 @@
 
   function renderPlanningTables() {
     return `<div class="rp-report-page"><div class="rp-page-head"><h2>DATA PERENCANAAN PENGADAAN PERANGKAT DAERAH</h2></div><div class="rp-page-body"><div class="rp-table-wrap"><table><thead><tr><th>Cara Pengadaan</th><th>Metode Pemilihan Penyedia</th><th>Jumlah Paket</th><th>Jumlah Anggaran (Rp)</th><th>Prosentase Anggaran (%)</th></tr></thead><tbody>${['Tender & Seleksi','Pengadaan Langsung','E-Purchasing','Dikecualikan','-'].map((m,i)=>`<tr><td class="center">${i===4?'Swakelola':'Penyedia'}</td><td>${m}</td><td id="p_paket_${['tender','non','epur','catat','swak'][i]}" class="center">-</td><td id="p_pagu_${['tender','non','epur','catat','swak'][i]}" class="right">-</td><td id="p_pct_${['tender','non','epur','catat','swak'][i]}" class="center">-</td></tr>`).join('')}<tr><td class="center bold" colspan="2">TOTAL</td><td id="p_total_paket" class="center bold">-</td><td id="p_total_pagu" class="right bold">-</td><td id="p_total_pct" class="center bold">100,00%</td></tr></tbody></table></div></div></div>
-    <div class="rp-report-page"><div class="rp-page-head"><h2>REALISASI PELAKSANAAN PBJ DI PERANGKAT DAERAH</h2></div><div class="rp-page-body"><div class="rp-table-wrap"><table><thead><tr><th rowspan="2">Cara Pengadaan</th><th rowspan="2">Metode Pemilihan Penyedia</th><th colspan="2">Rencana Pengadaan</th><th colspan="2">Realisasi</th></tr><tr><th>Jumlah Paket</th><th>Jumlah Anggaran (Rp)</th><th>Jumlah Paket</th><th>Jumlah Anggaran (Rp)</th></tr></thead><tbody>${['Tender & Seleksi','Pengadaan Langsung','E-Purchasing','Dikecualikan','-'].map((m,i)=>`<tr><td class="center">${i===4?'Swakelola':'Penyedia'}</td><td>${m}</td><td id="rp_paket_${['tender','non','epur','catat','swak'][i]}" class="center">-</td><td id="rp_pagu_${['tender','non','epur','catat','swak'][i]}" class="right">-</td><td id="r_paket_${['tender','non','epur','catat','swak'][i]}" class="center">-</td><td id="r_anggaran_${['tender','non','epur','catat','swak'][i]}" class="right">-</td></tr>`).join('')}<tr><td class="center bold" colspan="2">TOTAL</td><td id="rp_total_paket" class="center bold">-</td><td id="rp_total_pagu" class="right bold">-</td><td id="r_total_paket" class="center bold">-</td><td id="r_total_anggaran" class="right bold">-</td></tr></tbody></table></div></div></div>`;
+    <div class="rp-report-page"><div class="rp-page-head"><h2>REALISASI PELAKSANAAN PBJ DI PERANGKAT DAERAH</h2></div><div class="rp-page-body"><div class="rp-table-wrap"><table><thead><tr><th rowspan="2">Cara Pengadaan</th><th rowspan="2">Metode Pemilihan Penyedia</th><th colspan="2">Rencana Pengadaan</th><th colspan="3">Realisasi</th></tr><tr><th>Jumlah Paket</th><th>Jumlah Anggaran (Rp)</th><th>Jumlah Paket</th><th>Jumlah Anggaran (Rp)</th><th>Prosentase Realisasi (%)</th></tr></thead><tbody>${['Tender & Seleksi','Pengadaan Langsung','E-Purchasing','Dikecualikan','-'].map((m,i)=>`<tr><td class="center">${i===4?'Swakelola':'Penyedia'}</td><td>${m}</td><td id="rp_paket_${['tender','non','epur','catat','swak'][i]}" class="center">-</td><td id="rp_pagu_${['tender','non','epur','catat','swak'][i]}" class="right">-</td><td id="r_paket_${['tender','non','epur','catat','swak'][i]}" class="center">-</td><td id="r_anggaran_${['tender','non','epur','catat','swak'][i]}" class="right">-</td><td id="r_pct_${['tender','non','epur','catat','swak'][i]}" class="center">-</td></tr>`).join('')}<tr><td class="center bold" colspan="2">TOTAL</td><td id="rp_total_paket" class="center bold">-</td><td id="rp_total_pagu" class="right bold">-</td><td id="r_total_paket" class="center bold">-</td><td id="r_total_anggaran" class="right bold">-</td><td id="r_total_pct" class="center bold">-</td></tr></tbody></table></div></div></div>`;
   }
 
   async function loadReportData(id) {
@@ -544,8 +550,15 @@
 
     const rPaket = [realisasi.realisasi_paket_tender_seleksi, realisasi.realisasi_paket_non_tender, realisasi.realisasi_paket_epurchasing, realisasi.realisasi_paket_pencatatan, realisasi.realisasi_paket_swakelola].map(parseInteger);
     const rAng = [realisasi.realisasi_tender_seleksi, realisasi.realisasi_non_tender, realisasi.realisasi_epurchasing, realisasi.realisasi_pencatatan, realisasi.realisasi_swakelola].map(parseMoney);
-    keys.forEach((k,i)=>{ setText(`#r_paket_${k}`, formatInteger(rPaket[i])); setText(`#r_anggaran_${k}`, formatMoney(rAng[i])); });
-    setText('#r_total_paket', formatInteger(rPaket.reduce((a,b)=>a+b,0))); setText('#r_total_anggaran', formatMoney(rAng.reduce((a,b)=>a+b,0)));
+    keys.forEach((k,i)=>{
+      setText(`#r_paket_${k}`, formatInteger(rPaket[i]));
+      setText(`#r_anggaran_${k}`, formatMoney(rAng[i]));
+      setText(`#r_pct_${k}`, formatProsentaseRealisasi(rAng[i], pPagu[i]));
+    });
+    const totalRealisasiAnggaran = rAng.reduce((a,b)=>a+b,0);
+    setText('#r_total_paket', formatInteger(rPaket.reduce((a,b)=>a+b,0)));
+    setText('#r_total_anggaran', formatMoney(totalRealisasiAnggaran));
+    setText('#r_total_pct', formatProsentaseRealisasi(totalRealisasiAnggaran, totalPagu));
 
     setText('#monitoring_total_paket', formatInteger(monitoring.total_paket));
     setText('#monitoring_sedang_berjalan', formatInteger(monitoring.sedang_berjalan || monitoring.total_berjalan));
