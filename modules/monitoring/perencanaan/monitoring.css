@@ -794,3 +794,27 @@
 .monitoring-module .satker-combobox input::-webkit-search-cancel-button {
   margin-right: 5px;
 }
+
+
+/* Kode Paket e-Katalog v6 dapat berupa ID alfanumerik panjang (01M...).
+   Jangan biarkan kolom terpotong/hilang pada modal yang digulir horizontal. */
+.monitoring-module #detailBody .rup-package-code-cell {
+  min-width: 205px;
+  width: 205px;
+  max-width: 260px;
+}
+.monitoring-module #detailBody .rup-package-code {
+  display: inline-block;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 700;
+  color: #173a67;
+  line-height: 1.5;
+}
+.monitoring-module #detailBody .rup-package-code--missing {
+  color: #805b12;
+  font-family: inherit;
+  font-size: 12px;
+}
