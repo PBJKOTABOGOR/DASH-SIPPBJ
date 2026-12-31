@@ -34,6 +34,8 @@
     let filterApplyToken = 0;
     let searchDebounceTimer = null;
     let satkerDebounceTimer = null;
+    let detailCodeSourcePromise = null;
+    let detailCodeRequestToken = 0;
 
     // Proses ORBITA ditampilkan sebagai keterangan, bukan pengganti status realisasi.
     // Modul ini tetap dapat berjalan jika API ORBITA sedang tidak tersedia.
@@ -917,6 +919,52 @@
     }
     // MONITORING_IDENTITY_END
 
+    // Kode Paket tidak boleh ditebak dari Kode RUP saja: satu RUP dapat
+    // mempunyai puluhan paket, dan Kode Paket bisa sama di Satker berbeda.
+    // MONITORING_KODE_PAKET_BEGIN
+    function readPackageCode(row) {
+      const raw = getLooseRowValue(row,
+        ['kode_paket', 'kd_paket', 'kd_paket_realisasi', 'kode_paket_realisasi',
+         'id_paket', 'kode_pesanan'],
+        ['kode', 'paket']);
+      const value = String(raw == null ? '' : raw).trim();
+      return !value || /^(?:-|null|undefined|n\/a|0)$/i.test(value) ? '' : value;
+    }
+
+    function satkerPackageIdentity(value) {
+      return normalizePackageIdentity(String(value == null ? '' : value)
+        .replace(/\s+-\s+\d[\d.]*\s*$/, ''));
+    }
+
+    function packageIdentityKey(row, source = false) {
+      const code = normalizeKodeValue(source ? row.kode_rup : row.kode_rup_raw);
+      const satker = satkerPackageIdentity(source ? row.nama_satuan_kerja : row.satuan_kerja);
+      const pkg = normalizePackageIdentity(row.nama_paket);
+      const vendor = normalizePackageIdentity(row.nama_penyedia);
+      const year = String(row.tahun_anggaran || '').trim();
+      const amount = parseMoney(source ? row.total_nilai : row.nilai_full);
+      if (!code || !satker || !pkg || !vendor || !year || !Number.isFinite(amount)) return '';
+      return [code, satker, year, pkg, vendor, String(amount)].join('|');
+    }
+
+    function matchMissingPackageCodes(detailRows, sourceRows) {
+      const matching = new Map();
+      (sourceRows || []).forEach(source => {
+        const kode = readPackageCode(source);
+        const key = packageIdentityKey(source, true);
+        if (!kode || !key) return;
+        if (!matching.has(key)) matching.set(key, new Set());
+        matching.get(key).add(kode);
+      });
+      return (detailRows || []).map(detail => {
+        if (readPackageCode(detail)) return null;
+        const key = packageIdentityKey(detail);
+        const candidates = key && matching.get(key);
+        return candidates && candidates.size === 1 ? [...candidates][0] : null;
+      });
+    }
+    // MONITORING_KODE_PAKET_END
+
     function groupRealisasi(realRows) {
       const grouped = {};
 
@@ -1005,7 +1053,8 @@
         const waktuOrder = getWaktuOrder(r.waktu_pemilihan || '');
 
         const rowDetail = {
-          kode_paket: String(r.kode_paket || '').trim(),
+          kode_paket: readPackageCode(r),
+          tahun_anggaran: String(r.tahun_anggaran || '').trim(),
           history_kode_rup: historyKodeRup,
           kode_rup_raw: kodeRaw,
           kode_rup_aktif: kodeList[kodeList.length - 1] || '',
@@ -1975,10 +2024,11 @@
         tbody.innerHTML = '<tr><td colspan="9">Belum ada data realisasi.</td></tr>';
       } else {
         empty.style.display = 'none';
-        detailRows.forEach(item => {
+        detailRows.forEach((item, index) => {
           const tr = document.createElement('tr');
+          const packageCode = readPackageCode(item);
           tr.innerHTML = `
-            <td>${escapeHtml(item.kode_paket)}${item.history_label ? `<div class="history-rup-line">${item.is_gabungan_rup ? 'Gabungan RUP' : 'History RUP'}: ${escapeHtml(item.history_label)}</div>` : ''}${(!item.history_label && item.history_kode_rup && String(item.history_kode_rup).includes(';')) ? `<div class="history-rup-line">History RUP: ${escapeHtml(String(item.history_kode_rup).replace(/;/g, ' → '))}</div>` : ''}</td>
+            <td class="rup-package-code-cell"><span class="rup-package-code${packageCode ? '' : ' rup-package-code--missing'}" data-package-detail-index="${index}" title="${escapeHtml(packageCode || 'Kode paket sedang diperiksa')}">${escapeHtml(packageCode || 'Memeriksa kode paket…')}</span>${item.history_label ? `<div class="history-rup-line">${item.is_gabungan_rup ? 'Gabungan RUP' : 'History RUP'}: ${escapeHtml(item.history_label)}</div>` : ''}${(!item.history_label && item.history_kode_rup && String(item.history_kode_rup).includes(';')) ? `<div class="history-rup-line">History RUP: ${escapeHtml(String(item.history_kode_rup).replace(/;/g, ' → '))}</div>` : ''}</td>
             <td>${escapeHtml(item.nama_paket)}</td><td>${escapeHtml(item.nama_penyedia)}</td><td>${escapeHtml(item.satuan_kerja)}</td><td>${escapeHtml(item.metode)}</td><td>${escapeHtml(item.status_paket)}</td><td>${escapeHtml(item.sumber_transaksi)}</td><td>${escapeHtml(item.bast || '-')}</td>
             <td class="right">${formatMoney(item.nilai)}${item.is_gabungan_rup ? `<div class="history-rup-line">Nilai paket gabungan</div>` : ''}</td>`;
           tbody.appendChild(tr);
@@ -1986,9 +2036,48 @@
       }
       const modal = qs('detailModal');
       if (modal) modal.classList.add('show');
+      if (detailRows.some(item => !readPackageCode(item))) {
+        const currentToken = ++detailCodeRequestToken;
+        // Hanya jika kode ada yang kosong; tidak menambah beban loading depan.
+        // Sumber pembanding adalah REALISASI asli, bukan tebakan kode RUP.
+        if (!detailCodeSourcePromise) {
+          detailCodeSourcePromise = fetchSheet('REALISASI', CONFIG.HISTORY_SHEET_ID)
+            .then(rows => normalizeRows(rows))
+            .catch(error => { detailCodeSourcePromise = null; throw error; });
+        }
+        void detailCodeSourcePromise.then(sourceRows => {
+          if (moduleDestroyed || currentToken !== detailCodeRequestToken) return;
+          if (!modal?.classList.contains('show')) return;
+          if (String(qs('detailKodeRup')?.textContent || '').trim() !== String(kodeRup).trim()) return;
+          const codes = matchMissingPackageCodes(detailRows, sourceRows);
+          codes.forEach((code, index) => {
+            const cell = tbody.querySelector('[data-package-detail-index="' + index + '"]');
+            if (!cell || readPackageCode(detailRows[index])) return;
+            if (code) {
+              // Koreksi di memori saja. Tidak mengubah nilai kontrak, realisasi,
+              // riwayat RUP, atau Spreadsheet sumber.
+              detailRows[index].kode_paket = code;
+              cell.textContent = code;
+              cell.title = code;
+              cell.classList.remove('rup-package-code--missing');
+            } else {
+              cell.textContent = 'Perlu cek sumber';
+              cell.title = 'Tidak ditemukan satu Kode Paket yang cocok persis berdasarkan RUP, Satker, tahun, nama paket, penyedia dan nilai.';
+            }
+          });
+        }).catch(error => {
+          if (moduleDestroyed || currentToken !== detailCodeRequestToken) return;
+          console.warn('Kode Paket belum bisa dicocokkan dari REALISASI asli:', error);
+          tbody.querySelectorAll('.rup-package-code--missing').forEach(cell => {
+            cell.textContent = 'Belum terbaca';
+            cell.title = 'Sumber REALISASI belum merespons. Tidak ada Kode Paket yang ditebak.';
+          });
+        });
+      }
     }
 
     function closeDetailModal() {
+      detailCodeRequestToken++;
       const modal = qs('detailModal');
       if (modal) modal.classList.remove('show');
     }
