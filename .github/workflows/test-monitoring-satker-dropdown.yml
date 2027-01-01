@@ -1,0 +1,24 @@
+name: Test Monitoring Satker Dropdown
+
+on:
+  pull_request:
+    paths:
+      - 'modules/monitoring/perencanaan/monitoring.js'
+      - 'modules/monitoring/perencanaan/monitoring.html'
+      - 'modules/monitoring/perencanaan/monitoring.css'
+      - 'tests/test_monitoring_satker_dropdown.js'
+      - '.github/workflows/test-monitoring-satker-dropdown.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Periksa sintaks Monitoring
+        run: node --check modules/monitoring/perencanaan/monitoring.js
+      - name: Uji dropdown Satuan Kerja
+        run: node tests/test_monitoring_satker_dropdown.js

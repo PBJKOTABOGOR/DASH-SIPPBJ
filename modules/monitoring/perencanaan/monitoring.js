@@ -34,6 +34,9 @@
     let filterApplyToken = 0;
     let searchDebounceTimer = null;
     let satkerDebounceTimer = null;
+    let satkerNames = [];
+    let satkerVisibleNames = [];
+    let satkerActiveIndex = -1;
     let detailCodeSourcePromise = null;
     let detailCodeRequestToken = 0;
 
@@ -1521,22 +1524,90 @@
     }
 
     function fillSatkerOptions(rows) {
-      const list = qs('filter_satker_options');
-      if (!list) return;
-      const names = [...new Set(rows.map(r => r.satuan_kerja).filter(Boolean))]
+      // Hanya baca data yang sudah dimuat, tanpa request baru ke Spreadsheet.
+      satkerNames = [...new Set(rows.map(r => r.satuan_kerja).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, 'id'));
-      const fragment = document.createDocumentFragment();
-      names.forEach(name => {
-        const option = document.createElement('option');
-        option.value = name;
-        fragment.appendChild(option);
-      });
-      list.replaceChildren(fragment);
+      if (qs('filter_satker_options')?.hidden === false) renderSatkerChoices(qs('filter_satker')?.value || '');
     }
 
     function normalizeSatker(value) {
       return String(value || '').normalize('NFKC').trim().toLocaleLowerCase('id');
     }
+
+    // Pilihan Satuan Kerja: dropdown putih seperti filter lainnya, tetap bisa diketik.
+    // MONITORING_SATKER_COMBOBOX_BEGIN
+    function filterSatkerChoices(names, query) {
+      const q = normalizeSatker(query);
+      return (q && !normalizeSatker('Semua').includes(q) ? [] : [''])
+        .concat((names || []).filter(name => normalizeSatker(name).includes(q)));
+    }
+
+    function renderSatkerChoices(query) {
+      const list = qs('filter_satker_options');
+      const input = qs('filter_satker');
+      if (!list || !input) return;
+      satkerVisibleNames = filterSatkerChoices(satkerNames, query);
+      satkerActiveIndex = -1;
+      input.removeAttribute('aria-activedescendant');
+      const fragment = document.createDocumentFragment();
+      if (!satkerVisibleNames.length) {
+        const empty = document.createElement('div');
+        empty.className = 'satker-combobox-empty';
+        empty.textContent = 'Satuan Kerja tidak ditemukan';
+        fragment.appendChild(empty);
+      } else {
+        satkerVisibleNames.forEach((name, index) => {
+          const option = document.createElement('div');
+          option.className = 'satker-combobox-option';
+          option.id = 'satker-option-' + index;
+          option.setAttribute('role', 'option');
+          option.setAttribute('aria-selected', String(name === input.value));
+          option.dataset.satkerValue = name;
+          option.textContent = name || 'Semua';
+          option.title = name || 'Semua Satuan Kerja';
+          fragment.appendChild(option);
+        });
+      }
+      list.replaceChildren(fragment);
+    }
+
+    function setActiveSatkerChoice(index) {
+      const list = qs('filter_satker_options');
+      const input = qs('filter_satker');
+      if (!list || !input || !satkerVisibleNames.length) return;
+      satkerActiveIndex = (index + satkerVisibleNames.length) % satkerVisibleNames.length;
+      list.querySelectorAll('[role="option"]').forEach((option, i) => {
+        option.classList.toggle('is-active', i === satkerActiveIndex);
+        if (i === satkerActiveIndex) option.scrollIntoView({block: 'nearest'});
+      });
+      input.setAttribute('aria-activedescendant', 'satker-option-' + satkerActiveIndex);
+    }
+
+    function openSatkerChoices(showAll = false) {
+      const list = qs('filter_satker_options');
+      const input = qs('filter_satker');
+      const toggle = qs('filter_satker_toggle');
+      if (!list || !input) return;
+      list.hidden = false;
+      list.parentElement?.classList.add('is-open');
+      input.setAttribute('aria-expanded', 'true');
+      toggle?.setAttribute('aria-expanded', 'true');
+      renderSatkerChoices(showAll ? '' : input.value);
+    }
+
+    function closeSatkerChoices() {
+      const list = qs('filter_satker_options');
+      const input = qs('filter_satker');
+      const toggle = qs('filter_satker_toggle');
+      if (!list) return;
+      list.hidden = true;
+      list.parentElement?.classList.remove('is-open');
+      input?.setAttribute('aria-expanded', 'false');
+      input?.removeAttribute('aria-activedescendant');
+      toggle?.setAttribute('aria-expanded', 'false');
+      satkerActiveIndex = -1;
+    }
+    // MONITORING_SATKER_COMBOBOX_END
 
     function updateSubKegiatanOptions(preserveValue = true) {
       const satkerEl = qs('filter_satker');
@@ -1858,6 +1929,7 @@
     }
 
     function resetMonitoring() {
+      closeSatkerChoices();
       if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
       satkerDebounceTimer = null;
       const ids = [
@@ -2244,16 +2316,30 @@
       on(qs('btnExportMonitoring'), 'click', exportMonitoringExcel);
       on(qs('detailModal'), 'click', handleModalBackdrop);
 
-      // Satuan Kerja: bisa mengetik sebagian nama atau memilih dari datalist.
-      // Filter memakai data di memori; tidak ada fetch Google Sheets tambahan.
+      // Dropdown Satuan Kerja mengikuti tampilan filter biasa, dengan pencarian ketik.
+      // Tidak menggunakan datalist bawaan Chrome yang gelap dan melebar.
       const satkerInput = qs('filter_satker');
+      const satkerList = qs('filter_satker_options');
+      const satkerToggle = qs('filter_satker_toggle');
+      const satkerWrap = satkerInput?.closest('.satker-combobox');
       const commitSatker = () => {
         if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
         satkerDebounceTimer = null;
         updateSubKegiatanOptions(false);
         runMonitoring();
       };
+      const chooseSatker = value => {
+        if (!satkerInput) return;
+        satkerInput.value = value;
+        satkerInput.focus({preventScroll: true});
+        closeSatkerChoices();
+        commitSatker();
+      };
+      on(satkerInput, 'focus', () => {
+        if (satkerList?.hidden) openSatkerChoices(true);
+      });
       on(satkerInput, 'input', () => {
+        openSatkerChoices(false);
         if (satkerDebounceTimer) clearTimeout(satkerDebounceTimer);
         satkerDebounceTimer = setTimeout(() => {
           satkerDebounceTimer = null;
@@ -2261,10 +2347,35 @@
         }, 160);
       });
       on(satkerInput, 'change', commitSatker);
-      on(qs('filter_satker_toggle'), 'click', () => {
-        if (!satkerInput) return;
-        satkerInput.focus();
-        try { satkerInput.showPicker?.(); } catch (_) { /* browser fallback: focus */ }
+      on(satkerInput, 'keydown', event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          if (satkerList?.hidden) openSatkerChoices(true);
+          setActiveSatkerChoice(satkerActiveIndex < 0
+            ? (event.key === 'ArrowDown' ? 0 : satkerVisibleNames.length - 1)
+            : satkerActiveIndex + (event.key === 'ArrowDown' ? 1 : -1));
+        } else if (event.key === 'Enter' && satkerList && !satkerList.hidden && satkerActiveIndex >= 0) {
+          event.preventDefault();
+          chooseSatker(satkerVisibleNames[satkerActiveIndex]);
+        } else if (event.key === 'Escape' || event.key === 'Tab') {
+          closeSatkerChoices();
+        }
+      });
+      on(satkerToggle, 'click', () => {
+        if (!satkerInput || !satkerList) return;
+        if (satkerList.hidden) {
+          openSatkerChoices(true);
+          satkerInput.focus({preventScroll: true});
+        } else {
+          closeSatkerChoices();
+        }
+      });
+      on(satkerList, 'click', event => {
+        const option = event.target.closest('[data-satker-value]');
+        if (option && satkerList.contains(option)) chooseSatker(option.dataset.satkerValue);
+      });
+      on(document, 'pointerdown', event => {
+        if (satkerWrap && !satkerWrap.contains(event.target)) closeSatkerChoices();
       });
       [
         'filter_pengadaan',
@@ -2342,6 +2453,7 @@
       });
 
     return function destroy() {
+      closeSatkerChoices();
       moduleDestroyed = true;
       filterApplyToken++;
       if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
