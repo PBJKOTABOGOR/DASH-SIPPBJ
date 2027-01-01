@@ -755,15 +755,22 @@
 }
 
 
-/* Filter Satuan Kerja: ketik untuk mencari atau buka pilihan OPD. */
+/* Dropdown Satuan Kerja dibuat senada dengan Metode Pengadaan:
+   putih, ringkas, bisa diketik, tidak memakai popup datalist bawaan browser. */
 .monitoring-module .satker-combobox {
   position: relative;
   min-width: 0;
 }
+.monitoring-module .satker-combobox.is-open {
+  z-index: 40;
+}
 .monitoring-module .satker-combobox input {
   width: 100%;
-  padding-right: 40px;
+  padding-right: 39px;
   min-width: 0;
+  color: #1f2937;
+  background: #fff;
+  color-scheme: light;
 }
 .monitoring-module .satker-combobox-toggle {
   position: absolute;
@@ -773,15 +780,15 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  width: 32px;
-  height: 32px;
+  width: 29px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   background: transparent;
   box-shadow: none;
   color: #334155;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -792,7 +799,53 @@
   box-shadow: none;
 }
 .monitoring-module .satker-combobox input::-webkit-search-cancel-button {
-  margin-right: 5px;
+  margin-right: 3px;
+}
+.monitoring-module .satker-combobox-options {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  width: 100%;
+  max-height: 260px;
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  color: #1f2937;
+  color-scheme: light;
+  box-shadow: 0 12px 28px rgba(15,23,42,.13);
+  z-index: 45;
+}
+.monitoring-module .satker-combobox-options[hidden] {
+  display: none !important;
+}
+.monitoring-module .satker-combobox-option {
+  display: block;
+  padding: 9px 10px;
+  border-radius: 5px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.monitoring-module .satker-combobox-option:hover,
+.monitoring-module .satker-combobox-option.is-active {
+  background: #eaf2ff;
+  color: #174a8b;
+}
+.monitoring-module .satker-combobox-option[aria-selected="true"] {
+  font-weight: 700;
+}
+.monitoring-module .satker-combobox-empty {
+  padding: 10px;
+  color: #64748b;
+  font-size: 12px;
 }
 
 
