@@ -2331,9 +2331,9 @@
       const chooseSatker = value => {
         if (!satkerInput) return;
         satkerInput.value = value;
+        satkerInput.focus({preventScroll: true});
         closeSatkerChoices();
         commitSatker();
-        satkerInput.focus({preventScroll: true});
       };
       on(satkerInput, 'focus', () => {
         if (satkerList?.hidden) openSatkerChoices(true);
@@ -2351,7 +2351,9 @@
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           if (satkerList?.hidden) openSatkerChoices(true);
-          setActiveSatkerChoice(satkerActiveIndex + (event.key === 'ArrowDown' ? 1 : -1));
+          setActiveSatkerChoice(satkerActiveIndex < 0
+            ? (event.key === 'ArrowDown' ? 0 : satkerVisibleNames.length - 1)
+            : satkerActiveIndex + (event.key === 'ArrowDown' ? 1 : -1));
         } else if (event.key === 'Enter' && satkerList && !satkerList.hidden && satkerActiveIndex >= 0) {
           event.preventDefault();
           chooseSatker(satkerVisibleNames[satkerActiveIndex]);
